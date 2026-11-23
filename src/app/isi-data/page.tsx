@@ -6,6 +6,7 @@ import { Field, Input, Select, Section } from "@/components/Field";
 import { CrewMember, formatNomorSpk, penerimaanBersih } from "@/lib/types";
 import { rupiah } from "@/lib/format";
 import { KAPAL_DB, NPWP_CABANG, kapalByNama, pemilikCostCenter } from "@/lib/material/db";
+import { DEPT_HEAD_OPS_TEKNIK, nikDeptHeadUntuk } from "@/lib/pejabat";
 
 export default function IsiData() {
   const { data, update, saveRemote, loadRemote, saving, supabaseReady, lastSaved } = useStore();
@@ -141,13 +142,29 @@ export default function IsiData() {
           <Field label="Biaya Pekerjaan / Nilai Swakelola (Rp)">
             <Input type="number" value={data.biayaPekerjaan} onChange={(e) => update({ biayaPekerjaan: +e.target.value })} />
           </Field>
+          <Field label="Lokasi Docking (tempat TTD Berita Acara)" hint="mis. Bitung, Morotai">
+            <Input value={data.lokasiDocking || ""} onChange={(e) => update({ lokasiDocking: e.target.value })} placeholder="Bitung" />
+          </Field>
         </div>
       </Section>
 
       <Section title="Pejabat & Perwira Kapal" icon="👤">
         <div className="grid sm:grid-cols-3 gap-4">
           <Field label="General Manager"><Input value={data.generalManager} onChange={(e) => update({ generalManager: e.target.value })} /></Field>
-          <Field label="Dept. Head Operasional dan Teknik"><Input value={data.deptHeadOpsTeknik} onChange={(e) => update({ deptHeadOpsTeknik: e.target.value })} /></Field>
+          <Field label="NIK General Manager" hint="kosongkan bila belum tahu — baris Nik. di Daftar Perhitungan ikut kosong">
+            <Input value={data.nikGeneralManager || ""} onChange={(e) => update({ nikGeneralManager: e.target.value })} />
+          </Field>
+          <Field label="Dept. Head Operasional dan Teknik">
+            <Input list="daftar-dept-head" value={data.deptHeadOpsTeknik}
+              onChange={(e) => {
+                // pilih nama dari daftar -> NIK ikut terisi
+                const nik = nikDeptHeadUntuk(e.target.value);
+                update({ deptHeadOpsTeknik: e.target.value, ...(nik ? { nikDeptHead: nik } : {}) });
+              }} />
+            <datalist id="daftar-dept-head">
+              {DEPT_HEAD_OPS_TEKNIK.map((p) => <option key={p.nama} value={p.nama} />)}
+            </datalist>
+          </Field>
           <Field label="NIK Dept. Head"><Input value={data.nikDeptHead} onChange={(e) => update({ nikDeptHead: e.target.value })} /></Field>
           <Field label="Staf Teknik"><Input value={data.stafTeknik} onChange={(e) => update({ stafTeknik: e.target.value })} /></Field>
           <Field label="Nakhoda / Kapten"><Input value={data.nakhoda} onChange={(e) => update({ nakhoda: e.target.value })} /></Field>

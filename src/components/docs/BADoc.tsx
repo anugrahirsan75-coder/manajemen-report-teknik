@@ -49,7 +49,7 @@ export default function BADoc() {
           </tbody>
         </table>
 
-        <p className="text-center mt-8 mb-6">{d.namaKapal}, {tanggalIndo(d.tanggalSelesai)}</p>
+        <p className="text-center mt-8 mb-6">{d.lokasiDocking?.trim() || "Bitung"}, {tanggalIndo(d.tanggalSelesai)}</p>
         <div className="grid grid-cols-2 gap-y-10">
           <SignBlock jab="Nakhoda" nama={d.nakhoda} />
           <SignBlock jab="KKM" nama={d.kkm} />

@@ -92,8 +92,11 @@ export interface ProjectData {
   tanggalSelesai: string; // ISO yyyy-mm-dd (file 2,4,6 + tgl dokumen)
   // biaya
   biayaPekerjaan: number; // nilai swakelola total
+  // tempat TTD Berita Acara = kota galangan tempat docking (mis. "Bitung", "Morotai")
+  lokasiDocking?: string;
   // pejabat
   generalManager: string;
+  nikGeneralManager?: string; // kosong -> baris "Nik." di bawah nama GM (Daftar Perhitungan) dikosongkan
   deptHeadOpsTeknik: string; // dulu "Manager Teknik" -> Dept. Head Operasional dan Teknik
   stafTeknik: string;
   nikDeptHead: string;

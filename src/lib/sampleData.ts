@@ -1,4 +1,5 @@
 import { ProjectData } from "./types";
+import { GENERAL_MANAGER, DEPT_HEAD_OPS_TEKNIK } from "./pejabat";
 
 // Seed dari template asli KMP. LEMA 2025 — dipakai sebagai default form
 export const sampleData: ProjectData = {
@@ -10,10 +11,13 @@ export const sampleData: ProjectData = {
   tanggalMulai: "2025-01-16",
   tanggalSelesai: "2025-02-04",
   biayaPekerjaan: 17537500,
-  generalManager: "HANDOYO PRIYANTO",
-  deptHeadOpsTeknik: "ERYANTO SIDABALOK",
+  lokasiDocking: "Bitung",
+  // pejabat per 4 Nov 2026 (lihat PEJABAT di pejabat.ts); NIK GM belum diketahui
+  generalManager: GENERAL_MANAGER.nama,
+  nikGeneralManager: GENERAL_MANAGER.nik,
+  deptHeadOpsTeknik: DEPT_HEAD_OPS_TEKNIK[0].nama,
   stafTeknik: "",
-  nikDeptHead: "022103181",
+  nikDeptHead: DEPT_HEAD_OPS_TEKNIK[0].nik,
   nakhoda: "BUDI PRIYANTO",
   kkm: "HENDRA RUDOLF SOUMOKIL",
   ownerSurveyor: "ALI PAYAPO",
