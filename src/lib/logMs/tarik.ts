@@ -72,7 +72,8 @@ export function susunLembar(kapal: string, gid: string, csv: string[][]): Lembar
       else if (label.startsWith("halaman")) kop.halaman = nilai;
     }
   }
-  const kepala = Array.from({ length: 11 }, (_, c) => sel(iKepala, c) || sel(iKepala + 1, c));
+  const kepala = Array.from({ length: 11 }, (_, c) => sel(iKepala, c));
+  const subKepala = Array.from({ length: 11 }, (_, c) => sel(iKepala + 1, c));
   const mulai = iKepala >= 0 ? iKepala + 2 : 0;
 
   // blok tanda tangan "Mengetahui, … / Dibuat Oleh, …" menutup daftar temuan
@@ -100,7 +101,7 @@ export function susunLembar(kapal: string, gid: string, csv: string[][]): Lembar
       ditutup: v[6], keterangan: v[7], bukti: v[8], tindakan: v[9], kategori: v[10], barisKe: r,
     });
   }
-  return { kapal, gid, kop, ttd, kepala, baris };
+  return { kapal, gid, kop, ttd, kepala, subKepala, baris };
 }
 
 /** daftar lembar terlihat: [{nama, gid}] sesuai urutan tab di spreadsheet */

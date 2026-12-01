@@ -58,8 +58,10 @@ export interface LembarLog {
   gid: string;
   kop: KopLog;
   ttd: TtdLog[];
-  /** label kepala kolom A..K seperti di lembar (I dan K memang kosong) */
+  /** label kepala kolom A..K di baris kepala (baris 6), mis. I = "Dokumentasi" */
   kepala: string[];
+  /** label sub-kepala di baris berikutnya (baris 7), mis. J = "Tindakan yang diambil" */
+  subKepala: string[];
   baris: BarisLog[];
 }
 
@@ -68,6 +70,8 @@ export interface DataLog {
   judulBerkas: string;
   urlSpreadsheet: string;
   diambilPada: string;
+  /** server ini bisa menempel foto ke spreadsheet (Apps Script penulis sudah disambungkan) */
+  bisaTulis?: boolean;
   lembar: LembarLog[];
 }
 

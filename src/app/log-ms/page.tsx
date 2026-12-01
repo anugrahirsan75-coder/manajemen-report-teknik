@@ -20,6 +20,30 @@ type Foto = { id: string; baris: number; kolom: number; w: number; h: number };
 type PetaFoto = Record<string, Record<number, Foto[]>>;
 const urlFoto = (id: string) => `/api/log-ms/foto/${encodeURIComponent(id)}`;
 
+type StatusUnggah = { jenis: "proses" | "ok" | "galat"; teks: string; pratinjau?: string[] };
+const kunciUnggah = (kapal: string, barisKe: number) => `${kapal}#${barisKe}`;
+
+/**
+ * Foto kamera ponsel bisa 4-8 MB. Diperkecil di peramban (sisi terpanjang
+ * 1600 px, JPEG 85%) — sel Dokumentasi hanya ±260 px lebarnya, dan berkas
+ * spreadsheetnya ikut membengkak dengan setiap foto yang ditempel.
+ */
+async function perkecilFoto(file: File) {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" } as ImageBitmapOptions);
+  const skala = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * skala)), h = Math.max(1, Math.round(bmp.height * skala));
+  const kanvas = document.createElement("canvas");
+  kanvas.width = w; kanvas.height = h;
+  const ctx = kanvas.getContext("2d")!;
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);          // PNG transparan jangan jadi hitam
+  ctx.drawImage(bmp, 0, 0, w, h);
+  const blob: Blob = await new Promise((ok, gagal) => kanvas.toBlob((b) => (b ? ok(b) : gagal(new Error("foto gagal diproses"))), "image/jpeg", 0.85));
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let biner = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) biner += String.fromCharCode(...Array.from(bytes.subarray(i, i + 0x8000)));
+  return { data: btoa(biner), mime: "image/jpeg", w, h, pratinjau: URL.createObjectURL(blob) };
+}
+
 /**
  * Foto menempel pada baris jangkarnya. Foto yang jangkarnya jatuh di sela
  * baris (mis. menjulur ke bawah) dipasangkan ke temuan terdekat di atasnya;
@@ -91,8 +115,9 @@ function Kop({ l }: { l: LembarLog }) {
   );
 }
 
-function Lembar({ l, baris, hariIni, foto, lihat }: {
+function Lembar({ l, baris, hariIni, foto, lihat, bisaTulis, unggah, status }: {
   l: LembarLog; baris: BarisLog[]; hariIni: string; foto: Record<number, Foto[]> | null; lihat: (id: string) => void;
+  bisaTulis: boolean; unggah: (b: BarisLog, berkas: File[]) => void; status: Record<string, StatusUnggah>;
 }) {
   const lebarTotal = LEBAR_KOLOM.reduce((a, w) => a + lebarPx(w), 0);
   return (
@@ -105,9 +130,9 @@ function Lembar({ l, baris, hariIni, foto, lihat }: {
           <thead className="sticky top-0 z-10">
             <tr>
               {Array.from({ length: 11 }, (_, c) => (
-                <th key={c} className={`px-1 py-1 text-center font-bold leading-tight ${c < 8 ? "border border-black" : ""}`}
-                  style={{ background: c < 8 ? WARNA_LOG.kepala : "#fff", verticalAlign: c === 6 ? "top" : "middle", height: 38 }}>
-                  {c < 8 ? l.kepala[c] : ""}
+                <th key={c} className={`px-1 py-1 text-center font-bold leading-tight ${c < 8 || l.kepala[c] ? "border border-black" : ""}`}
+                  style={{ background: c < 8 || l.kepala[c] ? WARNA_LOG.kepala : "#fff", verticalAlign: c === 6 ? "top" : "middle", height: 38 }}>
+                  {l.kepala[c]}
                 </th>
               ))}
             </tr>
@@ -115,7 +140,7 @@ function Lembar({ l, baris, hariIni, foto, lihat }: {
               {Array.from({ length: 11 }, (_, c) => (
                 <th key={c} className={`px-1 text-center text-[12px] font-normal ${c < 10 ? "border border-black" : ""}`}
                   style={{ background: "#fff", height: 18 }}>
-                  {c === 9 ? (l.kepala[9] || "Tindakan yang diambil") : ""}
+                  {l.subKepala[c] || ""}
                 </th>
               ))}
             </tr>
@@ -147,6 +172,38 @@ function Lembar({ l, baris, hariIni, foto, lihat }: {
                         </div>
                       )}
                       <IsiSel teks={c === 5 || c === 6 ? tampilTanggal(b[k]) : b[k]} />
+                      {c === 8 && (() => {
+                        const s = status[kunciUnggah(l.kapal, b.barisKe)];
+                        return (
+                          <div className="mt-1 space-y-1 font-sans">
+                            {s?.jenis === "proses" && (s.pratinjau || []).length > 0 && (
+                              <div className="flex flex-wrap justify-center gap-1 opacity-60">
+                                {s.pratinjau!.map((u) => (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img key={u} src={u} alt="" className="block rounded object-cover" style={{ width: 110, maxHeight: 90 }} />
+                                ))}
+                              </div>
+                            )}
+                            {s && (
+                              <div className={`rounded px-1.5 py-1 text-[11px] font-semibold leading-snug ${s.jenis === "proses"
+                                ? "bg-sky-50 text-sky-800" : s.jenis === "ok" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+                                {s.jenis === "proses" ? "⏳ " : s.jenis === "ok" ? "✓ " : "⚠ "}{s.teks}
+                              </div>
+                            )}
+                            {bisaTulis && s?.jenis !== "proses" && (
+                              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-slate-600 ring-1 ring-slate-300 transition hover:bg-sky-50 hover:text-sky-700 hover:ring-sky-400">
+                                📷 Tambah foto
+                                <input type="file" accept="image/*" multiple className="hidden"
+                                  onChange={(e) => {
+                                    const f = Array.from(e.target.files || []);
+                                    e.target.value = "";
+                                    if (f.length) unggah(b, f);
+                                  }} />
+                              </label>
+                            )}
+                          </div>
+                        );
+                      })()}
                       {c === 5 && telat && <div className="mt-0.5 text-[10px] font-bold text-rose-700">lewat tempo</div>}
                     </td>
                   ))}
@@ -188,6 +245,43 @@ export default function LogStatusMS() {
   const [indeksFoto, setIndeksFoto] = useState<Record<string, Foto[]> | null>(null);
   const [fotoGalat, setFotoGalat] = useState("");
   const [besar, setBesar] = useState<string | null>(null);
+  const [statusUnggah, setStatusUnggah] = useState<Record<string, StatusUnggah>>({});
+
+  const muatFoto = useCallback(async () => {
+    const r = await fetch("/api/log-ms/foto", { cache: "no-store" });
+    const j = await r.json();
+    if (j.ok) setIndeksFoto(j.indeks);
+  }, []);
+
+  /** kirim foto ke server; server menempelkannya ke spreadsheet lalu mengunggah berkasnya */
+  const unggah = useCallback(async (kapal: string, b: BarisLog, berkas: File[]) => {
+    const kunci = kunciUnggah(kapal, b.barisKe);
+    const atur = (s: StatusUnggah | null) => setStatusUnggah((lama) => {
+      const baru = { ...lama };
+      if (s) baru[kunci] = s; else delete baru[kunci];
+      return baru;
+    });
+    let siap: Awaited<ReturnType<typeof perkecilFoto>>[] = [];
+    try {
+      atur({ jenis: "proses", teks: "Menyiapkan foto…" });
+      siap = await Promise.all(berkas.slice(0, 8).map(perkecilFoto));
+      atur({ jenis: "proses", teks: `Menempel ${siap.length} foto ke spreadsheet… (±1 menit, berkasnya besar)`, pratinjau: siap.map((x) => x.pratinjau) });
+      const r = await fetch("/api/log-ms/foto/tambah", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kapal, barisKe: b.barisKe, foto: siap.map(({ data, mime, w, h }) => ({ data, mime, w, h })) }),
+      });
+      const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
+      if (!j.ok) throw new Error(j.error || "gagal");
+      await muatFoto();
+      atur({ jenis: "ok", teks: `${siap.length} foto tersimpan di spreadsheet` });
+      setTimeout(() => atur(null), 8000);
+    } catch (e: any) {
+      atur({ jenis: "galat", teks: `Gagal: ${String(e?.message || e)}` });
+    } finally {
+      siap.forEach((x) => URL.revokeObjectURL(x.pratinjau));
+    }
+  }, [muatFoto]);
   const [saring, setSaring] = useState<Saring>("semua");
   const [cari, setCari] = useState("");
   const hariIni = hariIniIso();
@@ -403,7 +497,8 @@ export default function LogStatusMS() {
             </section>
           ) : (
             <Lembar l={lembarAktif} baris={saringBaris(lembarAktif)} hariIni={hariIni}
-              foto={petaFoto ? petaFoto[lembarAktif.kapal] || {} : null} lihat={setBesar} />
+              foto={petaFoto ? petaFoto[lembarAktif.kapal] || {} : null} lihat={setBesar}
+              bisaTulis={!!data.bisaTulis} unggah={(b, f) => unggah(lembarAktif.kapal, b, f)} status={statusUnggah} />
           )}
 
           {/* ── tab lembar ala spreadsheet ── */}

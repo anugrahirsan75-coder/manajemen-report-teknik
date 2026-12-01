@@ -77,7 +77,8 @@ function isiLembar(wb: ExcelJS.Workbook, l: LembarLog, logoId: number | null,
   // ── kepala kolom (baris 6) dan sub-kepala "Tindakan yang diambil" (baris 7) ──
   const kepala = ws.getRow(6);
   kepala.height = 28.5;
-  for (let c = 1; c <= 8; c++) {
+  for (let c = 1; c <= 11; c++) {
+    if (c > 8 && !l.kepala[c - 1]) continue;       // I/K berkepala hanya bila lembarnya berkepala
     const s = kepala.getCell(c);
     s.value = l.kepala[c - 1] || "";
     s.font = HURUF(11, true);
@@ -88,7 +89,7 @@ function isiLembar(wb: ExcelJS.Workbook, l: LembarLog, logoId: number | null,
   const sub = ws.getRow(7);
   sub.height = 12;
   for (let c = 1; c <= 10; c++) sub.getCell(c).border = c === 10 ? { left: TIPIS, top: TIPIS, right: TIPIS } : KOTAK;
-  sub.getCell(10).value = l.kepala[9] || "Tindakan yang diambil";
+  l.subKepala.forEach((v, c) => { if (v) sub.getCell(c + 1).value = v; });
   sub.getCell(10).alignment = { horizontal: "center", vertical: "middle", wrapText: true };
 
   // ── isi ──

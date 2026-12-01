@@ -141,11 +141,20 @@ async function unduh(): Promise<CacheFoto> {
   }
 }
 
+/** setelah aplikasi sendiri menulis berkas, cache diisi dari berkas itu */
+let versi = 0;
+export function isiCacheFoto(hasil: Omit<CacheFoto, "pada">) {
+  versi++;
+  cache = { pada: Date.now(), ...hasil };
+}
+
 export async function tarikFoto(segar = false): Promise<CacheFoto> {
   if (!segar && cache && Date.now() - cache.pada < UMUR) return cache;
   if (!sedang) {
+    const v = versi;
     sedang = unduh()
-      .then((c) => { cache = c; return c; })
+      // unduhan yang dimulai sebelum aplikasi menulis berkas tidak boleh menimpa hasil tulisan itu
+      .then((c) => { if (v === versi) cache = c; return cache || c; })
       .finally(() => { sedang = null; });
   }
   return sedang;
