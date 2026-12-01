@@ -106,6 +106,7 @@ const KELOMPOK: Kelompok[] = [
     judul: "Kapal & Armada",
     menu: [
       { href: "/inspeksi", icon: "kaca", label: "Inspeksi Kapal", desc: "Temuan & penutupannya" },
+      { href: "/log-ms", icon: "perisai", label: "Log Status Temuan MS", desc: "Spreadsheet Marine Superintendent" },
       { href: "/kerusakan", icon: "peringatan", label: "Kerusakan Kapal", desc: "Report accident" },
       { href: "/sertifikat", icon: "sertifikat", label: "Sertifikat Kapal", desc: "Masa berlaku 13 kapal" },
       { href: "/armada", icon: "jangkar", label: "Profil Armada", desc: "Spesifikasi & inventaris" },
