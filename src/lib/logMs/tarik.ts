@@ -97,7 +97,7 @@ export function susunLembar(kapal: string, gid: string, csv: string[][]): Lembar
     if (!v[0] && !v[3] && !v[4]) continue;
     baris.push({
       no: v[0], noAudit: v[1], ditujukan: v[2], idProsedur: v[3], uraian: v[4], jatuhTempo: v[5],
-      ditutup: v[6], keterangan: v[7], bukti: v[8], tindakan: v[9], kategori: v[10],
+      ditutup: v[6], keterangan: v[7], bukti: v[8], tindakan: v[9], kategori: v[10], barisKe: r,
     });
   }
   return { kapal, gid, kop, ttd, kepala, baris };

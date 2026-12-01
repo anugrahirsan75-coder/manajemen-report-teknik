@@ -15,6 +15,30 @@ import {
 } from "@/lib/logMs/types";
 
 type Saring = "semua" | "open" | "close" | "lewat";
+type Foto = { id: string; baris: number; kolom: number; w: number; h: number };
+/** kapal -> barisKe -> foto */
+type PetaFoto = Record<string, Record<number, Foto[]>>;
+const urlFoto = (id: string) => `/api/log-ms/foto/${encodeURIComponent(id)}`;
+
+/**
+ * Foto menempel pada baris jangkarnya. Foto yang jangkarnya jatuh di sela
+ * baris (mis. menjulur ke bawah) dipasangkan ke temuan terdekat di atasnya;
+ * yang berada di atas temuan pertama adalah logo kop, jadi dilewati.
+ */
+function pasangFoto(lembar: LembarLog[], indeks: Record<string, Foto[]>): PetaFoto {
+  const peta: PetaFoto = {};
+  lembar.forEach((l) => {
+    const urut = [...l.baris].map((b) => b.barisKe).sort((a, b) => a - b);
+    if (!urut.length) return;
+    (indeks[l.kapal] || []).forEach((f) => {
+      if (f.baris < urut[0]) return;
+      let tuju = urut[0];
+      for (const r of urut) if (r <= f.baris) tuju = r; else break;
+      ((peta[l.kapal] ||= {})[tuju] ||= []).push(f);
+    });
+  });
+  return peta;
+}
 const REKAP = "__rekap";
 
 const jam = (iso: string) => {
@@ -67,7 +91,9 @@ function Kop({ l }: { l: LembarLog }) {
   );
 }
 
-function Lembar({ l, baris, hariIni }: { l: LembarLog; baris: BarisLog[]; hariIni: string }) {
+function Lembar({ l, baris, hariIni, foto, lihat }: {
+  l: LembarLog; baris: BarisLog[]; hariIni: string; foto: Record<number, Foto[]> | null; lihat: (id: string) => void;
+}) {
   const lebarTotal = LEBAR_KOLOM.reduce((a, w) => a + lebarPx(w), 0);
   return (
     <div className="overflow-x-auto rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:ring-slate-700">
@@ -108,6 +134,18 @@ function Lembar({ l, baris, hariIni }: { l: LembarLog; baris: BarisLog[]; hariIn
                         color: c === 7 && b.keterangan ? (st === "close" ? WARNA_LOG.close : WARNA_LOG.open) : undefined,
                         background: c === 5 && telat ? "#FDE2E2" : undefined,
                       }}>
+                      {c === 8 && (foto?.[b.barisKe] || []).length > 0 && (
+                        <div className="mb-1 flex flex-wrap justify-center gap-1">
+                          {foto![b.barisKe].map((f) => (
+                            <button key={f.id} onClick={() => lihat(f.id)} title="Perbesar foto"
+                              className="overflow-hidden rounded ring-1 ring-slate-300 transition hover:ring-2 hover:ring-sky-500">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={urlFoto(f.id)} alt="Foto bukti" loading="lazy"
+                                className="block object-cover" style={{ width: foto![b.barisKe].length > 1 ? 120 : 240, maxHeight: 190 }} />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                       <IsiSel teks={c === 5 || c === 6 ? tampilTanggal(b[k]) : b[k]} />
                       {c === 5 && telat && <div className="mt-0.5 text-[10px] font-bold text-rose-700">lewat tempo</div>}
                     </td>
@@ -147,6 +185,9 @@ export default function LogStatusMS() {
   const [galat, setGalat] = useState<{ pesan: string; belumDiatur?: boolean } | null>(null);
   const [memuat, setMemuat] = useState(true);
   const [tab, setTab] = useState<string>(REKAP);
+  const [indeksFoto, setIndeksFoto] = useState<Record<string, Foto[]> | null>(null);
+  const [fotoGalat, setFotoGalat] = useState("");
+  const [besar, setBesar] = useState<string | null>(null);
   const [saring, setSaring] = useState<Saring>("semua");
   const [cari, setCari] = useState("");
   const hariIni = hariIniIso();
@@ -164,8 +205,28 @@ export default function LogStatusMS() {
     } finally {
       setMemuat(false);
     }
+    // foto menyusul: unduhan xlsx-nya besar, tabel tidak perlu menunggu
+    try {
+      setFotoGalat("");
+      const r = await fetch(`/api/log-ms/foto${segar ? "?segar=1" : ""}`, { cache: "no-store" });
+      const j = await r.json();
+      if (j.ok) setIndeksFoto(j.indeks); else setFotoGalat(j.error || "foto gagal dibaca");
+    } catch (e: any) {
+      setFotoGalat(String(e?.message || e));
+    }
   }, []);
   useEffect(() => { muat(); }, [muat]);
+
+  const petaFoto = useMemo(() => (data && indeksFoto ? pasangFoto(data.lembar, indeksFoto) : null), [data, indeksFoto]);
+  const jumlahFoto = useMemo(() => Object.values(petaFoto || {}).reduce((a, p) => a + Object.values(p).flat().length, 0), [petaFoto]);
+
+  // lihat foto besar: Esc menutup
+  useEffect(() => {
+    if (!besar) return;
+    const t = (e: KeyboardEvent) => { if (e.key === "Escape") setBesar(null); };
+    window.addEventListener("keydown", t);
+    return () => window.removeEventListener("keydown", t);
+  }, [besar]);
 
   const lembarAktif = data?.lembar.find((l) => l.gid === tab) || null;
 
@@ -209,7 +270,9 @@ export default function LogStatusMS() {
             </div>
             <h1 className="asdp-text-gradient text-2xl font-extrabold leading-tight">Log Status Temuan Kapal</h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              {data ? <>Dibaca dari <b>{data.judulBerkas || "spreadsheet MS"}</b> · {jam(data.diambilPada)}</> : "Membaca spreadsheet…"}
+              {data ? <>Dibaca dari <b>{data.judulBerkas || "spreadsheet MS"}</b> · {jam(data.diambilPada)}
+                {" · "}{fotoGalat ? <span className="text-amber-700">foto gagal dibaca</span>
+                  : petaFoto ? <>{jumlahFoto} foto bukti</> : <span className="text-slate-400">memuat foto…</span>}</> : "Membaca spreadsheet…"}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -339,7 +402,8 @@ export default function LogStatusMS() {
               </div>
             </section>
           ) : (
-            <Lembar l={lembarAktif} baris={saringBaris(lembarAktif)} hariIni={hariIni} />
+            <Lembar l={lembarAktif} baris={saringBaris(lembarAktif)} hariIni={hariIni}
+              foto={petaFoto ? petaFoto[lembarAktif.kapal] || {} : null} lihat={setBesar} />
           )}
 
           {/* ── tab lembar ala spreadsheet ── */}
@@ -359,6 +423,18 @@ export default function LogStatusMS() {
             ))}
           </nav>
         </>
+      )}
+      {besar && (
+        <div onClick={() => setBesar(null)} role="dialog" aria-label="Foto bukti"
+          className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-sm">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={urlFoto(besar)} alt="Foto bukti" className="max-h-[90vh] max-w-[95vw] rounded-lg object-contain shadow-2xl" />
+          <div className="absolute right-4 top-4 flex gap-2">
+            <a href={urlFoto(besar)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
+              className="rounded-lg bg-white/90 px-3 py-1.5 text-xs font-bold text-slate-800">↗ Buka asli</a>
+            <button onClick={() => setBesar(null)} className="rounded-lg bg-white/90 px-3 py-1.5 text-xs font-bold text-slate-800">✕ Tutup</button>
+          </div>
+        </div>
       )}
     </main>
   );

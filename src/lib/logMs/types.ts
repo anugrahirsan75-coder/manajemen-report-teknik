@@ -32,6 +32,8 @@ export interface BarisLog {
   tindakan: string;
   /** K — kategori temuan */
   kategori: string;
+  /** indeks baris di lembar (0-based) — pengait foto yang ditempel di baris ini */
+  barisKe: number;
 }
 
 export interface KopLog {
@@ -92,7 +94,7 @@ export const RATA_KOLOM: ("center" | "left")[] = [
   "center", "left", "left", "left", "left", "center", "center", "left", "center", "left", "left",
 ];
 
-export const KUNCI_KOLOM: (keyof BarisLog)[] = [
+export const KUNCI_KOLOM: Exclude<keyof BarisLog, "barisKe">[] = [
   "no", "noAudit", "ditujukan", "idProsedur", "uraian", "jatuhTempo", "ditutup", "keterangan", "bukti", "tindakan", "kategori",
 ];
 

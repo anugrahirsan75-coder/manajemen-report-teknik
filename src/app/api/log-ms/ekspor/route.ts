@@ -12,6 +12,7 @@ import ExcelJS from "exceljs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { tarikLog } from "@/lib/logMs/tarik";
+import { FotoLog, tarikFoto } from "@/lib/logMs/foto";
 import { KUNCI_KOLOM, LEBAR_KOLOM, LembarLog, RATA_KOLOM, WARNA_LOG, statusBaris, tanggalIso } from "@/lib/logMs/types";
 
 export const runtime = "nodejs";
@@ -26,7 +27,22 @@ const HURUF = (sz: number, bold = false, argb?: string): Partial<ExcelJS.Font> =
 /** nama lembar Excel: maks 31 karakter, tanpa : \ / ? * [ ] */
 const namaLembar = (s: string) => s.replace(/[:\\/?*[\]]/g, " ").slice(0, 31).trim() || "Lembar";
 
-function isiLembar(wb: ExcelJS.Workbook, l: LembarLog, logoId: number | null) {
+/** foto dipasang ke temuan yang barisnya sama (atau terdekat di atasnya) */
+function fotoPerBaris(l: LembarLog, foto: FotoLog[]) {
+  const urut = l.baris.map((b) => b.barisKe).sort((a, b) => a - b);
+  const peta = new Map<number, FotoLog[]>();
+  if (!urut.length) return peta;
+  foto.forEach((f) => {
+    if (f.baris < urut[0]) return;                 // logo kop
+    let tuju = urut[0];
+    for (const r of urut) if (r <= f.baris) tuju = r; else break;
+    peta.set(tuju, [...(peta.get(tuju) || []), f]);
+  });
+  return peta;
+}
+
+function isiLembar(wb: ExcelJS.Workbook, l: LembarLog, logoId: number | null,
+  foto: FotoLog[], idGambar: (id: string) => number | null) {
   const ws = wb.addWorksheet(namaLembar(l.kapal), {
     views: [{ state: "frozen", xSplit: 0, ySplit: 7, topLeftCell: "A8" }],
     pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0,
@@ -76,6 +92,7 @@ function isiLembar(wb: ExcelJS.Workbook, l: LembarLog, logoId: number | null) {
   sub.getCell(10).alignment = { horizontal: "center", vertical: "middle", wrapText: true };
 
   // ── isi ──
+  const petaFoto = fotoPerBaris(l, foto);
   l.baris.forEach((b, i) => {
     const row = ws.getRow(8 + i);
     KUNCI_KOLOM.forEach((k, c) => {
@@ -91,6 +108,17 @@ function isiLembar(wb: ExcelJS.Workbook, l: LembarLog, logoId: number | null) {
     });
     const st = statusBaris(b);
     if (b.keterangan) row.getCell(8).font = HURUF(11, false, st === "close" ? WARNA_LOG.closeExcel : WARNA_LOG.openExcel);
+    // foto bukti di kolom jangkarnya (umumnya I), bertumpuk ke bawah bila lebih dari satu
+    let atas = 4;
+    (petaFoto.get(b.barisKe) || []).forEach((f) => {
+      const gid = idGambar(f.id);
+      if (gid === null) return;
+      const lebar = Math.min(f.w || 240, 240);
+      const tinggi = Math.round((f.h || 180) * (lebar / (f.w || 240)));
+      ws.addImage(gid, { tl: { col: Math.min(f.kolom, 10) + 0.05, row: 7 + i + atas / 20 }, ext: { width: lebar, height: tinggi } } as any);
+      atas += tinggi + 6;
+    });
+    if (atas > 4) row.height = Math.max(row.height || 15, Math.round(atas * 0.75) + 6);
   });
   const akhir = 7 + Math.max(l.baris.length, 1);
   ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: akhir, column: 11 } };
@@ -121,7 +149,23 @@ export async function GET(req: NextRequest) {
       const buf = await readFile(path.join(process.cwd(), "public", "eoffice", "logo-asdp.jpg"));
       logoId = wb.addImage({ buffer: buf as any, extension: "jpeg" });
     } catch { /* tanpa logo tetap jalan */ }
-    lembar.forEach((l) => isiLembar(wb, l, logoId));
+    // foto bukti ikut (?foto=0 untuk tanpa foto); bila gagal diunduh, Excel tetap jadi tanpa foto
+    let indeks: Record<string, FotoLog[]> = {};
+    let media: Map<string, { buf: Buffer; mime: string }> = new Map();
+    if (req.nextUrl.searchParams.get("foto") !== "0") {
+      try { const c = await tarikFoto(); indeks = c.indeks; media = c.media; } catch { /* tanpa foto */ }
+    }
+    const sudah = new Map<string, number>();
+    const idGambar = (id: string) => {
+      if (sudah.has(id)) return sudah.get(id)!;
+      const m = media.get(id);
+      if (!m) return null;
+      const ekst = m.mime === "image/png" ? "png" : m.mime === "image/gif" ? "gif" : "jpeg";
+      const g = wb.addImage({ buffer: m.buf as any, extension: ekst });
+      sudah.set(id, g);
+      return g;
+    };
+    lembar.forEach((l) => isiLembar(wb, l, logoId, indeks[l.kapal] || [], idGambar));
 
     const isi = await wb.xlsx.writeBuffer();
     const tgl = new Date().toISOString().slice(0, 10);
