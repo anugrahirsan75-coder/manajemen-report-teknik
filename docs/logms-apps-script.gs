@@ -17,11 +17,20 @@
  *
  * Cara pasang (sekali):
  *  1. https://script.google.com -> Proyek baru -> tempel seluruh kode ini.
- *  2. Deploy -> Deployment baru -> Aplikasi web:
+ *  2. Setelan Project -> centang "Tampilkan file manifes appsscript.json",
+ *     lalu tambahkan ke appsscript.json:
+ *       "oauthScopes": ["https://www.googleapis.com/auth/drive",
+ *                       "https://www.googleapis.com/auth/script.external_request"]
+ *     Tanpa ini Apps Script hanya meminta drive.readonly (kode hanya membaca
+ *     lewat DriveApp) dan Drive API menolak sesi unggah: 403 insufficient scopes.
+ *  3. Jalankan fungsi izinkan() dari editor -> Tinjau izin -> Izinkan.
+ *     Apps Script memakai izin bertahap; izin TULIS Drive harus diminta
+ *     eksplisit lewat ScriptApp.requireScopes, men-deploy ulang tidak cukup.
+ *  4. Deploy -> Deployment baru -> Aplikasi web:
  *       Jalankan sebagai: Saya     Yang memiliki akses: Siapa saja
- *     Izinkan akses (Drive + koneksi eksternal) saat diminta.
- *  3. Salin URL /exec -> env LOG_MS_GAS_URL di server aplikasi.
- *     (LOG_MS_GAS_SECRET diisi acak di server; skrip menyimpannya sendiri.)
+ *  5. Salin URL /exec -> env LOG_MS_GAS_URL di server aplikasi.
+ *     (LOG_MS_GAS_SECRET diisi acak di server; skrip menyimpannya sendiri.
+ *      Semua server aplikasi — lokal & Vercel — harus memakai SECRET yang sama.)
  *
  * Akun yang men-deploy harus punya hak EDIT pada spreadsheet log tersebut.
  * Untuk mengganti SECRET/berkas: hapus Script Properties lalu panggil ulang.
@@ -97,8 +106,16 @@ function json(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
-/** jalankan sekali dari editor untuk memunculkan layar izin (Drive + koneksi eksternal) */
+/** jalankan sekali dari editor untuk meminta izin TULIS Drive + koneksi eksternal */
 function izinkan() {
-  DriveApp.getRootFolder();
-  UrlFetchApp.fetch("https://www.googleapis.com/discovery/v1/apis", { muteHttpExceptions: true });
+  ScriptApp.requireScopes(ScriptApp.AuthMode.FULL, [
+    "https://www.googleapis.com/auth/drive",
+    "https://www.googleapis.com/auth/script.external_request",
+  ]);
+}
+
+/** diagnostik: cakupan izin yang benar-benar dipegang skrip (tidak mengeluarkan token) */
+function cekCakupan() {
+  var r = UrlFetchApp.fetch("https://oauth2.googleapis.com/tokeninfo?access_token=" + ScriptApp.getOAuthToken(), { muteHttpExceptions: true });
+  Logger.log(JSON.parse(r.getContentText()).scope);
 }
