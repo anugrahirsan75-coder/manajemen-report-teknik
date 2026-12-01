@@ -11,7 +11,8 @@
  * jadi menambah jenis surat baru tidak menyentuh berkas ini sama sekali.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { TEMPLATE_SURAT, cariTemplate } from "@/lib/surat/registry";
+import { KELOMPOK_UMUM, TEMPLATE_SURAT, cariTemplate } from "@/lib/surat/registry";
+import { KELOMPOK_MS } from "@/lib/surat/marine";
 import { DataSurat, Isian, TemplateSurat } from "@/lib/surat/types";
 import { angkaRibuan, keAngka, rupiahSurat } from "@/lib/surat/format";
 import { terbilangRupiah } from "@/lib/surat/terbilang";
@@ -110,10 +111,24 @@ export default function BuatSuratEOffice() {
     const kata = cariSurat.toLowerCase().split(/\s+/).filter(Boolean);
     if (!kata.length) return TEMPLATE_SURAT;
     return TEMPLATE_SURAT.filter((t) => {
-      const jerami = `${t.nama} ${t.deskripsi} ${t.tujuan} ${t.perihal} ${t.id}`.toLowerCase();
+      const jerami = `${t.nama} ${t.deskripsi} ${t.tujuan} ${t.perihal} ${t.id} ${t.kelompok || ""}`.toLowerCase();
       return kata.every((k) => jerami.includes(k));
     });
   }, [cariSurat]);
+
+  /**
+   * Daftar surat dipecah per kelompok — surat Marine Superintendent (sertifikat
+   * kapal) terpisah dari surat teknik & pengadaan. Urutan kelompok mengikuti
+   * kemunculan pertamanya di registry, jadi surat umum tetap di atas.
+   */
+  const kelompokSurat = useMemo(() => {
+    const peta = new Map<string, typeof suratCocok>();
+    suratCocok.forEach((t) => {
+      const k = t.kelompok || KELOMPOK_UMUM;
+      peta.set(k, [...(peta.get(k) || []), t]);
+    });
+    return Array.from(peta.entries());
+  }, [suratCocok]);
 
   const petaGt = useMemo(() => Object.fromEntries(
     ships.filter((s) => String(s.dimension?.gt || "").trim())
@@ -121,9 +136,9 @@ export default function BuatSuratEOffice() {
 
   const templat = cariTemplate(idTemplate)!;
   const data = semuaData[idTemplate];
-  const kop = semuaKop[idTemplate] || kopAwal();
+  const kop = semuaKop[idTemplate] || kopAwal(templat);
   const ubahKop = useCallback((bagian: Partial<DataKop>) => {
-    setSemuaKop((lama) => ({ ...lama, [idTemplate]: { ...(lama[idTemplate] || kopAwal()), ...bagian } }));
+    setSemuaKop((lama) => ({ ...lama, [idTemplate]: { ...(lama[idTemplate] || kopAwal(cariTemplate(idTemplate))), ...bagian } }));
   }, [idTemplate]);
 
   // ── draf disimpan supaya isian tidak hilang saat halaman dimuat ulang ────
@@ -144,7 +159,7 @@ export default function BuatSuratEOffice() {
         if (isi?.kop) {
           setSemuaKop(Object.fromEntries(Object.entries(isi.kop as Record<string, DataKop>)
             .filter(([id]) => cariTemplate(id))
-            .map(([id, k]) => [id, { ...kopAwal(), ...k }])));
+            .map(([id, k]) => [id, { ...kopAwal(cariTemplate(id)), ...k }])));
         }
         if (isi?.suntingan) {
           setSuntingan(Object.fromEntries(Object.entries(isi.suntingan as Record<string, string>)
@@ -440,8 +455,17 @@ export default function BuatSuratEOffice() {
             Tak ada surat yang cocok “{cariSurat}”. Coba kata lain, atau pakai <b>Surat Kustom</b> untuk menulis sendiri.
           </p>
         )}
+        {kelompokSurat.map(([namaKelompok, daftarSurat]) => (
+        <div key={namaKelompok} className="mb-3 last:mb-0">
+          {kelompokSurat.length > 1 && (
+            <h3 className={`mb-2 flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.14em] ${
+              namaKelompok === KELOMPOK_MS ? "text-amber-700 dark:text-amber-400" : "text-slate-500"}`}>
+              {namaKelompok === KELOMPOK_MS ? "⚓" : "🛠️"} {namaKelompok}
+              <span className="font-medium normal-case tracking-normal text-slate-400">· {daftarSurat.length} jenis</span>
+            </h3>
+          )}
         <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
-          {suratCocok.map((t) => {
+          {daftarSurat.map((t) => {
             const aktif = t.id === idTemplate;
             return (
               <button key={t.id} onClick={() => setIdTemplate(t.id)}
@@ -451,11 +475,15 @@ export default function BuatSuratEOffice() {
                 <div className="text-xl leading-none">{t.ikon}</div>
                 <p className={`mt-1.5 text-sm font-extrabold leading-snug ${aktif ? "text-white" : "text-slate-900 dark:text-white"}`}>{t.nama}</p>
                 <p className={`mt-1 text-[11px] leading-snug ${aktif ? "text-white/70" : "text-slate-500 dark:text-slate-400"}`}>{t.deskripsi}</p>
-                <p className={`mt-1.5 text-[10px] font-semibold ${aktif ? "text-sky-200" : "text-sky-700 dark:text-sky-400"}`}>Yth. {t.tujuan}</p>
+                <p className={`mt-1.5 text-[10px] font-semibold ${aktif ? "text-sky-200" : "text-sky-700 dark:text-sky-400"}`}>
+                  Yth. {t.tujuan.replace(/\{(\w+)\}/g, "…")}
+                </p>
               </button>
             );
           })}
         </div>
+        </div>
+        ))}
       </section>
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">

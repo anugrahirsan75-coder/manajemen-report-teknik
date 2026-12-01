@@ -93,8 +93,22 @@ export interface TemplateSurat {
   /** surat tanpa borang: badannya ditulis sendiri lewat penyunting */
   kustom?: boolean;
   nama: string;
+  /**
+   * Kelompok pada daftar pilihan surat (mis. "Surat Marine Superintendent").
+   * Tanpa kelompok, surat masuk ke kelompok umum surat teknik.
+   */
+  kelompok?: string;
+  /** kode klasifikasi bawaan untuk nomor surat di PDF konsep (mis. "OP.003") */
+  kodeSurat?: string;
+  /** nama penanda tangan bawaan untuk PDF konsep — harus ada di PENANDA_TANGAN */
+  penandaAwal?: string;
   /** dipakai sebagai pengingat: perihal yang biasanya dipakai di e-office */
   perihal: string;
+  /**
+   * Perihal yang dirakit dari isian, bila polanya tidak cukup diisi {penanda}
+   * — mis. perihal yang menyebut singkatan semua sertifikat dalam satu surat.
+   */
+  perihalDari?: (d: DataSurat) => string;
   tujuan: string;
   deskripsi: string;
   ikon: string;

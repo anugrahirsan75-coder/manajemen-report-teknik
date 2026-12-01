@@ -30,18 +30,26 @@ export interface DataKop {
   qrKonsep: boolean;
 }
 
-export const kopAwal = (): DataKop => ({
-  kode: "TN.101",
-  urut: "",
-  tanggal: new Date().toISOString().slice(0, 10),
-  perihal: "",
-  jabatan: "",
-  kota: "",
-  namaPenanda: PENANDA_TANGAN[0].nama,
-  jabatanPenanda: PENANDA_TANGAN[0].jabatan,
-  tembusan: "",
-  qrKonsep: true,
-});
+/**
+ * Kepala surat kosong. Template boleh membawa kode klasifikasi dan penanda
+ * tangan bawaannya sendiri — surat sertifikat kapal bernomor OP.003, bukan
+ * TN.101 — supaya konsep PDF-nya tidak keluar dengan nomor kode yang salah.
+ */
+export const kopAwal = (bawaan?: { kodeSurat?: string; penandaAwal?: string }): DataKop => {
+  const p = PENANDA_TANGAN.find((x) => x.nama === bawaan?.penandaAwal) || PENANDA_TANGAN[0];
+  return {
+    kode: bawaan?.kodeSurat || "TN.101",
+    urut: "",
+    tanggal: new Date().toISOString().slice(0, 10),
+    perihal: "",
+    jabatan: "",
+    kota: "",
+    namaPenanda: p.nama,
+    jabatanPenanda: p.jabatan,
+    tembusan: "",
+    qrKonsep: true,
+  };
+};
 
 const KELAS = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-sky-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100";
 const LABEL = "mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200";

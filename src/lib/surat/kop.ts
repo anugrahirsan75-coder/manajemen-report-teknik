@@ -25,6 +25,11 @@ export const TAHUN_NOMENKLATUR = 2026;
  * dan tidak pernah disalin dari surat lain.
  */
 export const PENANDA_TANGAN: PenandaTangan[] = [
+  { nama: "Erlisetya Wahyudi", jabatan: "General Manager Ternate" },
+  {
+    nama: "Mochammad Achsin Rofiq",
+    jabatan: "Department Head Operasional dan Teknik Ternate",
+  },
   { nama: "Mushar Usman", jabatan: "General Manager Ternate" },
   { nama: "Muchlis Burhanuddin", jabatan: "PGS. General Manager Ternate" },
   { nama: "Juda Imanuel Osvaldo Panggabean", jabatan: "PLT. General Manager Ternate" },
@@ -68,7 +73,7 @@ export function jabatanCetak(nama: string, tersimpan: string, tanggalIso: string
 
 /** kode klasifikasi yang dipakai surat teknik cabang */
 export const KODE_SURAT = [
-  "TN.101", "UM.301", "KU.302", "PA.111", "HK.204", "OP.201",
+  "TN.101", "OP.003", "UM.301", "KU.302", "PA.111", "HK.204", "OP.201",
 ];
 
 /** nomor urut belum terbit: ditulis sebagai isian titik-titik, seperti surat konsep */
@@ -103,6 +108,10 @@ export function tanggalKop(tanggalIso: string, kota = "Ternate"): string {
  * membiarkannya membuat perihal berbunyi "Docking dan  Kmp. Lompa".
  */
 export function perihalBawaan(t: TemplateSurat, d: DataSurat): string {
+  if (t.perihalDari) {
+    const hasil = t.perihalDari(d || {}).replace(/\s{2,}/g, " ").trim();
+    if (hasil) return hasil;
+  }
   return t.perihal
     .replace(/\{(\w+)\}/g, (_, kunci) => String(d?.[kunci] ?? "").trim())
     .replace(/\s{2,}/g, " ")
