@@ -9,7 +9,7 @@ import { Isian, DataSurat } from "./types";
 import { KAPAL_SURAT, namaKapalSurat } from "./format";
 import { b, esc } from "./htmlHelpers";
 
-export const KELOMPOK_MS = "Surat Marine Superintendent";
+export const KELOMPOK_MS = "Surat MS";
 
 /** kode klasifikasi surat sertifikat kapal di e-office cabang */
 export const KODE_MS = "OP.003";

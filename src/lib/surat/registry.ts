@@ -39,7 +39,6 @@ import { msSertifikatStatutori } from "./templates/msSertifikatStatutori";
 import { msSafeManning } from "./templates/msSafeManning";
 import { msSanitasiKapal } from "./templates/msSanitasiKapal";
 import { msBuktiPemenuhanBki } from "./templates/msBuktiPemenuhanBki";
-import { KELOMPOK_MS, KODE_MS } from "./marine";
 
 export const TEMPLATE_SURAT: TemplateSurat[] = [
   dockSpaceArmada,
@@ -65,21 +64,20 @@ export const TEMPLATE_SURAT: TemplateSurat[] = [
   surveyStatutori,
   seaTrialCompasseren,
   exhibitumJurnal,
+  perpanjanganSertifikat,
   permohonanIO,
   pengantarKodeMaterial,
   exemptionStability,
   suratKustom,
-  // ── Surat Marine Superintendent ──
+  // ── Surat MS (Marine Superintendent) ──
   msSertifikatStatutori,
   msSafeManning,
   msKlasifikasiBki,
   msSanitasiKapal,
   msBuktiPemenuhanBki,
-  // surat lama yang isinya sama-sama perpanjangan sertifikat ikut kelompok ini
-  { ...perpanjanganSertifikat, kelompok: KELOMPOK_MS, kodeSurat: KODE_MS },
 ];
 
 /** kelompok surat tanpa label kelompok sendiri */
-export const KELOMPOK_UMUM = "Surat Teknik & Pengadaan";
+export const KELOMPOK_UMUM = "Surat Teknik Kapal";
 
 export const cariTemplate = (id: string) => TEMPLATE_SURAT.find((t) => t.id === id);

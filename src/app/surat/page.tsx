@@ -66,12 +66,20 @@ const kosongkah = (v: unknown) =>
   || (Array.isArray(v) && (v.length === 0 || v.every((x) =>
     typeof x === "string" ? !x.trim() : Object.values(x || {}).every((y) => !String(y).trim()))));
 
+/** semua kelompok beserta jumlah suratnya, urut kemunculan di registry */
+const SEMUA_KELOMPOK: [string, number][] = Array.from(TEMPLATE_SURAT.reduce((m, t) => {
+  const k = t.kelompok || KELOMPOK_UMUM;
+  return m.set(k, (m.get(k) || 0) + 1);
+}, new Map<string, number>()).entries());
+
 export default function BuatSuratEOffice() {
   const [idTemplate, setIdTemplate] = useState(TEMPLATE_SURAT[0].id);
   const [semuaData, setSemuaData] = useState<Record<string, DataSurat>>(() =>
     Object.fromEntries(TEMPLATE_SURAT.map((t) => [t.id, dataAwal(t)])));
   const [tab, setTab] = useState<"pratinjau" | "kode">("pratinjau");
   const [cariSurat, setCariSurat] = useState("");
+  /** tab kelompok yang dibuka; null = ikut kelompok surat yang sedang dipilih */
+  const [kelompokPilih, setKelompokPilih] = useState<string | null>(null);
   const [pesan, setPesan] = useState("");
   const [sudahMuat, setSudahMuat] = useState(false);
   const kodeRef = useRef<HTMLTextAreaElement>(null);
@@ -117,9 +125,10 @@ export default function BuatSuratEOffice() {
   }, [cariSurat]);
 
   /**
-   * Daftar surat dipecah per kelompok — surat Marine Superintendent (sertifikat
-   * kapal) terpisah dari surat teknik & pengadaan. Urutan kelompok mengikuti
-   * kemunculan pertamanya di registry, jadi surat umum tetap di atas.
+   * Daftar surat dipecah per kelompok: Surat Teknik Kapal dan Surat MS (Marine
+   * Superintendent — sertifikat kapal). Urutan kelompok mengikuti kemunculan
+   * pertamanya di registry. Tanpa kata cari, hanya kelompok pada tab yang
+   * dibuka yang tampil; dengan kata cari, semua kelompok ikut disaring.
    */
   const kelompokSurat = useMemo(() => {
     const peta = new Map<string, typeof suratCocok>();
@@ -135,6 +144,8 @@ export default function BuatSuratEOffice() {
       .map((s) => [s.nama, String(s.dimension.gt).trim()])), [ships]);
 
   const templat = cariTemplate(idTemplate)!;
+  const kelompokAktif = kelompokPilih ?? (templat.kelompok || KELOMPOK_UMUM);
+  const kelompokTampil = cariSurat ? kelompokSurat : kelompokSurat.filter(([k]) => k === kelompokAktif);
   const data = semuaData[idTemplate];
   const kop = semuaKop[idTemplate] || kopAwal(templat);
   const ubahKop = useCallback((bagian: Partial<DataKop>) => {
@@ -437,7 +448,7 @@ export default function BuatSuratEOffice() {
                 // Enter memilih satu-satunya yang tersisa: kalau penyaringnya
                 // sudah menyisakan satu surat, mengetik lalu menekan Enter
                 // lebih cepat daripada memindahkan tangan ke tetikus
-                if (e.key === "Enter" && suratCocok.length === 1) setIdTemplate(suratCocok[0].id);
+                if (e.key === "Enter" && suratCocok.length === 1) { setIdTemplate(suratCocok[0].id); setKelompokPilih(null); }
               }}
               placeholder="cari surat… (mis. dock space, denda, IO)"
               className="w-full rounded-lg border border-slate-300 py-1.5 pl-7 pr-3 text-xs outline-none focus:border-[#1ca3dd] focus:ring-2 focus:ring-[#1ca3dd]/20 dark:border-slate-600 dark:bg-slate-800" />
@@ -455,9 +466,26 @@ export default function BuatSuratEOffice() {
             Tak ada surat yang cocok “{cariSurat}”. Coba kata lain, atau pakai <b>Surat Kustom</b> untuk menulis sendiri.
           </p>
         )}
-        {kelompokSurat.map(([namaKelompok, daftarSurat]) => (
+        {!cariSurat && (
+          <div className="mb-3 flex flex-wrap gap-2">
+            {SEMUA_KELOMPOK.map(([k, n]) => {
+              const buka = k === kelompokAktif;
+              const ms = k === KELOMPOK_MS;
+              return (
+                <button key={k} onClick={() => setKelompokPilih(k)}
+                  className={`rounded-xl px-3.5 py-2 text-xs font-extrabold ring-1 transition ${
+                    buka
+                      ? ms ? "bg-amber-500 text-white ring-amber-500" : "bg-slate-900 text-white ring-slate-900 dark:bg-slate-700"
+                      : "bg-white text-slate-600 ring-slate-200 hover:ring-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"}`}>
+                  {ms ? "⚓" : "🛠️"} {k} <span className={buka ? "font-semibold opacity-80" : "font-semibold text-slate-400"}>· {n}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {kelompokTampil.map(([namaKelompok, daftarSurat]) => (
         <div key={namaKelompok} className="mb-3 last:mb-0">
-          {kelompokSurat.length > 1 && (
+          {kelompokTampil.length > 1 && (
             <h3 className={`mb-2 flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.14em] ${
               namaKelompok === KELOMPOK_MS ? "text-amber-700 dark:text-amber-400" : "text-slate-500"}`}>
               {namaKelompok === KELOMPOK_MS ? "⚓" : "🛠️"} {namaKelompok}
@@ -468,7 +496,7 @@ export default function BuatSuratEOffice() {
           {daftarSurat.map((t) => {
             const aktif = t.id === idTemplate;
             return (
-              <button key={t.id} onClick={() => setIdTemplate(t.id)}
+              <button key={t.id} onClick={() => { setIdTemplate(t.id); setKelompokPilih(null); }}
                 className={`card-hover rounded-2xl p-3.5 text-left ring-1 transition ${
                   aktif ? "bg-slate-900 text-white ring-slate-900 dark:bg-slate-700"
                         : "bg-white ring-slate-200 hover:ring-slate-300 dark:bg-slate-800 dark:ring-slate-700"}`}>
