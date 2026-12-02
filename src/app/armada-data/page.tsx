@@ -19,6 +19,8 @@ import UnggahDokumenKantor from "@/components/kapal/UnggahDokumenKantor";
 import RekapDokumen from "@/components/kapal/RekapDokumen";
 import KartuDokumen, { DokumenTampil } from "@/components/kapal/KartuDokumen";
 import PenampilDokumen from "@/components/kapal/PenampilDokumen";
+import UnduhSemua from "@/components/kapal/UnduhSemua";
+import UnduhArsipArmada from "@/components/kapal/UnduhArsipArmada";
 import { GOLONGAN_ARSIP, golonganArsip as golonganDokumen } from "@/lib/portal/dokumen";
 import { bulanIndo } from "@/lib/lapor/types";
 
@@ -249,6 +251,9 @@ export default function DataIsianKapal() {
               ⬆️ Unggah dokumen
             </button>
           )}
+          {rupa === "dokumen" && (
+            <UnduhArsipArmada armada={armada.map((a) => ({ kapal: a.kapal, daftar: a.dokumen?.daftar || [], borang: a.dokumen?.borang || [] }))} />
+          )}
           <button onClick={ambil} disabled={muat}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#16357f] px-3 py-2 text-[11.5px] font-bold text-white disabled:opacity-50">
             <Ikon nama="segarkan" className={`h-3.5 w-3.5 ${muat ? "animate-spin" : ""}`} /> Muat ulang
@@ -411,6 +416,9 @@ export default function DataIsianKapal() {
                           {ikutBorang ? "\u2713" : "\u25cb"} Borang bulanan
                         </button>
                       )}
+                      {/* mengikuti apa yang sedang tampil: pencarian dan saklar
+                          borang ikut menyaring isi ZIP-nya */}
+                      <UnduhSemua kapal={a.kapal} dokumen={tampil} />
                       <span className="text-[11.5px] text-slate-500">
                         {k
                           ? `${tampil.length} dari ${semua.length} catatan`
@@ -441,6 +449,8 @@ export default function DataIsianKapal() {
                               </span>
                               <span className="text-[11px] font-bold text-slate-400">{isi.length} catatan</span>
                               <span className="h-px flex-1 bg-slate-300 dark:bg-slate-700" />
+                              <UnduhSemua kecil kapal={a.kapal} dokumen={isi}
+                                bulan={kunci === "tanpa" ? undefined : kunci} />
                             </div>
 
                             {!kelompokDok ? (
