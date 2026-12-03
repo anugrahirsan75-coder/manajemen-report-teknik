@@ -18,14 +18,27 @@
  * berkas, persis bug yang pernah membuat halaman SPPBJ berhenti menyimpan.
  * Kalau unggahan gagal, pengguna diberi tahu dan boleh menaut berkasnya dari
  * Drive sebagai gantinya.
+ *
+ * Berkas disimpan di bucket "foto" di bawah folder bukti/. Bucket "bukti"
+ * tersendiri tidak pernah dibuat di Supabase, sehingga setiap unggahan bukti
+ * gagal dengan "Bucket not found". Bucket "foto" sudah publik-baca dengan
+ * izin unggah, dan sudah dipakai untuk PDF berita acara docking dan berkas
+ * inventaris kapal (lib/berkasStorage.ts, lib/kapal/upload.ts).
  */
 import { supabase } from "@/lib/supabase";
 import { compressFoto } from "@/lib/fotoStorage";
 import { BuktiTemuan } from "./types";
 
-const BUCKET = "bukti";
+const BUCKET = "foto";
+const FOLDER = "bukti";
 /** batas yang diterima Supabase Storage pada paket gratis untuk satu berkas */
 export const BATAS_BITA = 50 * 1024 * 1024;
+/**
+ * Unggahan dari peramban lewat gerbang /api/db. Di Vercel, badan permintaan ke
+ * fungsi dibatasi ±4,5 MB, jadi berkas di atas ini bisa ditolak di versi
+ * online walau lolos di server kantor.
+ */
+const BATAS_GERBANG_ONLINE = 4 * 1024 * 1024;
 
 export const JENIS_DITERIMA = [
   "application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic",
@@ -73,12 +86,17 @@ export async function unggahBukti(berkas: File, catatan = ""): Promise<BuktiTemu
     }
   }
 
-  const nama = `${new Date().toISOString().slice(0, 7)}/${Date.now()}-${acak()}.${ext}`;
+  const nama = `${FOLDER}/${new Date().toISOString().slice(0, 7)}/${Date.now()}-${acak()}.${ext}`;
   const { error } = await supabase.storage.from(BUCKET)
     .upload(nama, isi, { contentType: tipe, upsert: false });
   if (error) {
-    throw new GagalUnggah(`${error.message}. Bila bucket "${BUCKET}" belum ada, `
-      + "buat dulu di Supabase → Storage, atau tautkan berkasnya dari Drive.");
+    // galat dari gerbang yang bukan JSON (mis. 413 Vercel) terbaca sebagai "{}"
+    const sebab = error.message && error.message !== "{}" ? error.message : "Unggahan ditolak server";
+    const saran = isi.size > BATAS_GERBANG_ONLINE
+      ? ` Berkas ${ukuranRapi(isi.size)} kemungkinan terlalu besar untuk versi online `
+        + "(batas ±4,5 MB per unggahan) — kecilkan PDF-nya, atau unggah ke Drive lalu tautkan di sini."
+      : " Coba lagi, atau unggah ke Drive lalu tautkan di sini.";
+    throw new GagalUnggah(`${sebab}.${saran}`);
   }
   const { data } = supabase.storage.from(BUCKET).getPublicUrl(nama);
 
