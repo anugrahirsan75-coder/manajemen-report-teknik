@@ -8,10 +8,10 @@ import { tanggalIndo, bulanTahun } from "@/lib/format";
 const LABEL: Record<string, string> = {
   sppbj: "SPPBJ Pengadaan", nonpr: "SPPBJ Non PR PO", servis: "Monitoring Servis",
   anggaran: "Dashboard Anggaran", kapal: "Ship Database", swakelola: "Generator Swakelola", material: "Kode Material",
-  monitor_pekerjaan: "Monitor Pekerjaan",
+  monitor_pekerjaan: "Monitor Pekerjaan", permintaan_simpel: "Permintaan Simpel",
 };
-const IKON: Record<string, string> = { sppbj: "📑", nonpr: "🧾", servis: "🔧", anggaran: "📊", kapal: "🚢", swakelola: "⚙️", material: "📦", monitor_pekerjaan: "✅" };
-const HREF: Record<string, string> = { sppbj: "/sppbj", nonpr: "/nonpr", servis: "/servis", anggaran: "/dashboard", kapal: "/kapal", swakelola: "/", material: "/material", monitor_pekerjaan: "/monitor-pekerjaan" };
+const IKON: Record<string, string> = { sppbj: "📑", nonpr: "🧾", servis: "🔧", anggaran: "📊", kapal: "🚢", swakelola: "⚙️", material: "📦", monitor_pekerjaan: "✅", permintaan_simpel: "📝" };
+const HREF: Record<string, string> = { sppbj: "/sppbj", nonpr: "/nonpr", servis: "/servis", anggaran: "/dashboard", kapal: "/kapal", swakelola: "/", material: "/material", monitor_pekerjaan: "/monitor-pekerjaan", permintaan_simpel: "/permintaan-simpel" };
 
 // kuota paket gratis Supabase (acuan kasar untuk peringatan dini)
 const KUOTA_DB = 500 * 1024 * 1024;      // 500 MB database

@@ -132,6 +132,7 @@ const KELOMPOK: Kelompok[] = [
           { href: "/permintaan-laporan/manajemen", label: "Dashboard manajemen", icon: "grafik" },
         ],
       },
+      { href: "/permintaan-simpel", icon: "centang", label: "Permintaan Simpel", desc: "Catatan permintaan, isi sendiri" },
       { href: "/uji-permintaan", icon: "tabung", label: "Borang Permintaan", desc: "Uji coba — input digital" },
     ],
   },
