@@ -12,14 +12,15 @@ import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { usePermintaanSimpel } from "@/lib/permintaanSimpel/store";
 import {
-  BAGIAN_LABEL, Bagian, PermintaanSimpel, STATUS_LABEL, STATUS_URUT, STATUS_WARNA, StatusSimpel,
+  BAGIAN_LABEL, Bagian, FotoBarang, PermintaanSimpel, STATUS_LABEL, STATUS_URUT, STATUS_WARNA, StatusSimpel,
   aktif, lewatTarget, permintaanBerikut, permintaanKosong, rapikanStatus, umurHari,
 } from "@/lib/permintaanSimpel/types";
 import { KAPAL_ANGGARAN } from "@/lib/anggaran/types";
 import { VENDOR_DB } from "@/lib/sppbj/db";
 import { VENDOR_NONPR } from "@/lib/nonpr/db";
 import { rupiah } from "@/lib/format";
-import { konfirmasi } from "@/components/Konfirmasi";
+import { beritahu, konfirmasi } from "@/components/Konfirmasi";
+import { compressFoto, sebabFallbackFoto, unggahBlob } from "@/lib/fotoStorage";
 
 const LS_NAMA = "permintaan_simpel_nama";
 
@@ -35,6 +36,29 @@ const angkaDari = (s: string): number | null => {
 
 type Saring = "aktif" | "semua" | StatusSimpel | "telat";
 
+/**
+ * Kecilkan lalu naikkan foto ke bucket "foto". Tidak ada jalan mundur ke
+ * base64: foto di dalam baris DB membuat simpanan gagal begitu barisnya besar.
+ */
+async function naikkanFoto(berkas: File[], kabar?: (t: string) => void): Promise<{ foto: FotoBarang[]; gagal: string[] }> {
+  const foto: FotoBarang[] = []; const gagal: string[] = [];
+  for (let i = 0; i < berkas.length; i++) {
+    const f = berkas[i];
+    kabar?.(`mengunggah foto ${i + 1}/${berkas.length}…`);
+    if (!f.type.startsWith("image/")) { gagal.push(`${f.name}: bukan gambar`); continue; }
+    try {
+      const { blob } = await compressFoto(f, 1280, 0.75);
+      const url = await unggahBlob(blob);
+      if (url) foto.push({ url, nama: f.name, bita: blob.size, diunggahPada: new Date().toISOString() });
+      else gagal.push(`${f.name}: ${sebabFallbackFoto || "unggah gagal"}`);
+    } catch (e: any) {
+      gagal.push(`${f.name}: ${/heic|heif/i.test(f.name) ? "format HEIC belum bisa dibaca, kirim sebagai JPG" : (e?.message || "tidak bisa dibaca")}`);
+    }
+  }
+  kabar?.("");
+  return { foto, gagal };
+}
+
 export default function HalamanPermintaanSimpel() {
   const { items, loading, galat, refresh, simpan, hapus, supabaseReady } = usePermintaanSimpel();
   const [nama, setNama] = useState("");
@@ -42,6 +66,8 @@ export default function HalamanPermintaanSimpel() {
   const [fKapal, setFKapal] = useState("");
   const [q, setQ] = useState("");
   const [sunting, setSunting] = useState<PermintaanSimpel | null>(null);
+  const [lihat, setLihat] = useState<{ foto: FotoBarang[]; i: number } | null>(null);
+  const [unggahId, setUnggahId] = useState("");
 
   useEffect(() => { try { setNama(localStorage.getItem(LS_NAMA) || ""); } catch { /* */ } }, []);
   const gantiNama = (v: string) => { setNama(v); try { localStorage.setItem(LS_NAMA, v); } catch { /* */ } };
@@ -94,6 +120,16 @@ export default function HalamanPermintaanSimpel() {
   const gantiStatus = async (p: PermintaanSimpel, s: StatusSimpel) => {
     if (s === p.status) return;
     await simpanDgnNama({ ...p, status: s });
+  };
+
+  const tambahFotoCepat = async (p: PermintaanSimpel, berkas: File[]) => {
+    if (!berkas.length) return;
+    setUnggahId(p.id);
+    try {
+      const { foto, gagal } = await naikkanFoto(berkas);
+      if (foto.length) await simpanDgnNama({ ...p, foto: [...(p.foto || []), ...foto] });
+      if (gagal.length) void beritahu("Sebagian foto gagal diunggah:\n" + gagal.join("\n"));
+    } finally { setUnggahId(""); }
   };
 
   const hapusBaris = async (p: PermintaanSimpel) => {
@@ -183,13 +219,14 @@ export default function HalamanPermintaanSimpel() {
 
       {!!tersaring.length && (
         <div className="mt-3 overflow-x-auto rounded-2xl bg-white ring-line elev-md">
-          <table className="w-full min-w-[64rem] text-xs">
+          <table className="w-full min-w-[68rem] text-xs">
             <thead className="sticky top-0 z-10 bg-slate-100 text-[10px] font-bold uppercase tracking-wide text-slate-600">
               <tr className="border-b-2 border-slate-200">
                 <th className="w-8 p-2 text-center">#</th>
                 <th className="w-[5.5rem] p-2 text-left">Masuk</th>
                 <th className="w-28 p-2 text-left">Kapal</th>
                 <th className="p-2 text-left">Permintaan</th>
+                <th className="w-20 p-2 text-center">Foto</th>
                 <th className="w-28 p-2 text-right">Estimasi harga</th>
                 <th className="w-32 p-2 text-left">Vendor</th>
                 <th className="w-48 p-2 text-left">Tindak lanjut</th>
@@ -201,12 +238,14 @@ export default function HalamanPermintaanSimpel() {
             <tbody>
               {tersaring.map((p, i) => (
                 <Baris key={p.id} p={p} n={i + 1} onStatus={(s) => gantiStatus(p, s)}
-                  onSunting={() => setSunting(p)} onHapus={() => hapusBaris(p)} />
+                  onSunting={() => setSunting(p)} onHapus={() => hapusBaris(p)}
+                  onLihat={(j) => setLihat({ foto: p.foto || [], i: j })}
+                  onFoto={(f) => tambahFotoCepat(p, f)} mengunggah={unggahId === p.id} />
               ))}
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-700">
-                <td colSpan={4} className="p-2 text-right">Jumlah estimasi ({tersaring.length} baris tampil)</td>
+                <td colSpan={5} className="p-2 text-right">Jumlah estimasi ({tersaring.length} baris tampil)</td>
                 <td className="p-2 text-right tabular-nums">Rp {rupiah(totalTampil)}</td>
                 <td colSpan={5}></td>
               </tr>
@@ -214,6 +253,8 @@ export default function HalamanPermintaanSimpel() {
           </table>
         </div>
       )}
+
+      {lihat && <Penampil foto={lihat.foto} awal={lihat.i} onTutup={() => setLihat(null)} />}
 
       {sunting && (
         <Borang
@@ -243,9 +284,11 @@ function Kotak({ label, nilai, bar, sub }: { label: string; nilai: string; bar: 
   );
 }
 
-function Baris({ p, n, onStatus, onSunting, onHapus }: {
+function Baris({ p, n, onStatus, onSunting, onHapus, onLihat, onFoto, mengunggah }: {
   p: PermintaanSimpel; n: number; onStatus: (s: StatusSimpel) => void; onSunting: () => void; onHapus: () => void;
+  onLihat: (i: number) => void; onFoto: (f: File[]) => void; mengunggah: boolean;
 }) {
+  const foto = p.foto || [];
   const umur = umurHari(p);
   const telat = lewatTarget(p);
   const redup = !aktif(p);
@@ -267,6 +310,24 @@ function Baris({ p, n, onStatus, onSunting, onHapus }: {
       <td className="p-2">
         <p className="whitespace-pre-line font-medium leading-snug text-slate-800">{p.barang || "(kosong)"}</p>
         {p.jumlah && <p className="mt-0.5 text-[10px] text-slate-500">Jumlah: {p.jumlah}</p>}
+      </td>
+      <td className="p-2 text-center">
+        {foto.length > 0 && (
+          <button onClick={() => onLihat(0)} className="relative inline-block" title="Lihat foto">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={foto[0].url} alt={p.barang} loading="lazy"
+              className="h-12 w-12 rounded-lg object-cover ring-1 ring-slate-200" />
+            {foto.length > 1 && (
+              <span className="absolute -right-1.5 -top-1.5 rounded-full bg-slate-900 px-1.5 text-[9px] font-bold text-white">+{foto.length - 1}</span>
+            )}
+          </button>
+        )}
+        <label className={`mt-1 block cursor-pointer text-[10px] font-semibold ${mengunggah ? "text-amber-600" : "text-sky-700 hover:underline"}`}
+          title="Tambah foto barang">
+          {mengunggah ? "mengunggah…" : foto.length ? "＋ foto" : "📷 foto"}
+          <input type="file" accept="image/*" multiple className="hidden" disabled={mengunggah}
+            onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ""; onFoto(f); }} />
+        </label>
       </td>
       <td className="p-2 text-right tabular-nums font-semibold text-slate-800">
         {p.estimasiHarga != null ? `Rp ${rupiah(p.estimasiHarga)}` : <span className="font-normal text-slate-400">—</span>}
@@ -306,10 +367,20 @@ function Borang({ awal, baru, kapalPilihan, vendorPilihan, onTutup, onSimpan }: 
   const [p, setP] = useState<PermintaanSimpel>(awal);
   const [sibuk, setSibuk] = useState(false);
   const [salah, setSalah] = useState("");
+  const [unggah, setUnggah] = useState("");
   useEffect(() => { setP(awal); setSalah(""); }, [awal]);
   const ubah = <K extends keyof PermintaanSimpel>(k: K, v: PermintaanSimpel[K]) => setP((x) => ({ ...x, [k]: v }));
 
+  const pilihFoto = async (berkas: File[]) => {
+    if (!berkas.length) return;
+    const { foto, gagal } = await naikkanFoto(berkas, setUnggah);
+    if (foto.length) setP((x) => ({ ...x, foto: [...(x.foto || []), ...foto] }));
+    setSalah(gagal.length ? "Sebagian foto gagal diunggah: " + gagal.join("; ") : "");
+  };
+  const buangFoto = (url: string) => setP((x) => ({ ...x, foto: (x.foto || []).filter((f) => f.url !== url) }));
+
   const kirim = async (lanjut: boolean) => {
+    if (unggah) return;
     if (!p.barang.trim()) { setSalah("Isi permintaan (nama barang / pekerjaan) belum diisi."); return; }
     if (!p.kapal.trim()) { setSalah("Kapal belum dipilih."); return; }
     setSibuk(true);
@@ -356,6 +427,28 @@ function Borang({ awal, baru, kapalPilihan, vendorPilihan, onTutup, onSimpan }: 
               placeholder="pilih / ketik nama vendor" />
             <datalist id="ps-vendor">{vendorPilihan.map((v) => <option key={v} value={v} />)}</datalist>
           </Medan>
+          <div className="sm:col-span-6">
+            <span className="text-[11px] font-semibold text-slate-600">Foto barang</span>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              {(p.foto || []).map((f) => (
+                <div key={f.url} className="relative">
+                  <a href={f.url} target="_blank" rel="noreferrer" title={f.nama}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={f.url} alt={f.nama} className="h-20 w-20 rounded-lg object-cover ring-1 ring-slate-200" />
+                  </a>
+                  <button type="button" onClick={() => buangFoto(f.url)} title="Lepas foto ini"
+                    className="absolute -right-1.5 -top-1.5 h-5 w-5 rounded-full bg-red-600 text-[10px] font-bold text-white">✕</button>
+                </div>
+              ))}
+              <label className={`flex h-20 w-28 cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed text-center text-[11px] font-semibold ${
+                unggah ? "border-amber-300 text-amber-700" : "border-slate-300 text-slate-500 hover:border-sky-400 hover:text-sky-700"}`}>
+                {unggah || <>📷<span>Tambah foto</span></>}
+                <input type="file" accept="image/*" multiple className="hidden" disabled={!!unggah}
+                  onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ""; void pilihFoto(f); }} />
+              </label>
+            </div>
+            <p className="mt-1 text-[10px] text-slate-400">Bisa langsung dari kamera HP. Foto dikecilkan otomatis sebelum diunggah.</p>
+          </div>
           <Medan label="Tindak lanjut" kolom="sm:col-span-6">
             <textarea value={p.tindakLanjut} onChange={(e) => ubah("tindakLanjut", e.target.value)} rows={3} className="inp"
               placeholder="mis. Minta penawaran ke vendor 3 Des; dibuatkan SPPBJ; menunggu barang dikirim" />
@@ -376,15 +469,42 @@ function Borang({ awal, baru, kapalPilihan, vendorPilihan, onTutup, onSimpan }: 
         <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-5 py-3">
           <button onClick={onTutup} className="btn btn-ghost text-sm" disabled={sibuk}>Batal</button>
           {baru && (
-            <button onClick={() => kirim(true)} className="btn btn-ghost text-sm" disabled={sibuk}
+            <button onClick={() => kirim(true)} className="btn btn-ghost text-sm" disabled={sibuk || !!unggah}
               title="Tanggal, kapal, bagian, target, PIC dibawa ke baris berikutnya">
               Simpan & tambah barang lain
             </button>
           )}
-          <button onClick={() => kirim(false)} className="btn btn-primary text-sm" disabled={sibuk}>
+          <button onClick={() => kirim(false)} className="btn btn-primary text-sm" disabled={sibuk || !!unggah}>
             {sibuk ? "menyimpan…" : "Simpan"}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function Penampil({ foto, awal, onTutup }: { foto: FotoBarang[]; awal: number; onTutup: () => void }) {
+  const [i, setI] = useState(awal);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onTutup();
+      if (e.key === "ArrowRight") setI((x) => Math.min(foto.length - 1, x + 1));
+      if (e.key === "ArrowLeft") setI((x) => Math.max(0, x - 1));
+    };
+    window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
+  }, [foto.length, onTutup]);
+  const f = foto[i];
+  if (!f) return null;
+  return (
+    <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-slate-950/85 p-4" onClick={onTutup}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={f.url} alt={f.nama} className="max-h-[80vh] max-w-full rounded-xl object-contain" onClick={(e) => e.stopPropagation()} />
+      <div className="mt-3 flex items-center gap-3 text-sm text-white" onClick={(e) => e.stopPropagation()}>
+        <button disabled={i === 0} onClick={() => setI(i - 1)} className="btn btn-ghost px-3 py-1.5 text-xs disabled:opacity-40">‹</button>
+        <span>{i + 1} / {foto.length}</span>
+        <button disabled={i === foto.length - 1} onClick={() => setI(i + 1)} className="btn btn-ghost px-3 py-1.5 text-xs disabled:opacity-40">›</button>
+        <a href={f.url} target="_blank" rel="noreferrer" className="underline">buka ukuran asli</a>
+        <button onClick={onTutup} className="btn btn-ghost px-3 py-1.5 text-xs">Tutup</button>
       </div>
     </div>
   );

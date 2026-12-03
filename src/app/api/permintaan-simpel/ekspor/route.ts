@@ -57,6 +57,8 @@ export async function GET(req: NextRequest) {
     { header: "Lewat Target", key: "telat", width: 11 },
     { header: "PIC", key: "pic", width: 16 },
     { header: "Diubah Oleh", key: "oleh", width: 16 },
+    { header: "Foto", key: "foto", width: 16 },
+    { header: "Link Foto Lain", key: "fotoLain", width: 40 },
   ];
   const tgl = (s: string) => (s ? new Date(s + "T00:00:00Z") : null);
   baris.forEach((p, i) => {
@@ -65,6 +67,8 @@ export async function GET(req: NextRequest) {
       barang: p.barang, jumlah: p.jumlah, harga: p.estimasiHarga ?? null, vendor: p.vendor, tl: p.tindakLanjut,
       target: tgl(p.target), status: STATUS_LABEL[p.status] || p.status, selesai: tgl(p.tglSelesai),
       umur: umurHari(p), telat: lewatTarget(p) ? "YA" : "", pic: p.pic, oleh: p.diubahOleh,
+      foto: p.foto?.length ? { text: `Lihat foto (${p.foto.length})`, hyperlink: p.foto[0].url } : "",
+      fotoLain: (p.foto || []).slice(1).map((f) => f.url).join("\n"),
     });
   });
   const kepala = ws.getRow(1);
@@ -72,12 +76,13 @@ export async function GET(req: NextRequest) {
   kepala.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF16357F" } };
   kepala.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
   kepala.height = 30;
-  ws.autoFilter = { from: "A1", to: "P1" };
+  ws.autoFilter = { from: "A1", to: "R1" };
   for (let r = 2; r <= baris.length + 1; r++) {
     const row = ws.getRow(r);
     row.alignment = { vertical: "top", wrapText: true };
     ["B", "J", "L"].forEach((k) => { row.getCell(k).numFmt = "dd/mm/yyyy"; });
     row.getCell("G").numFmt = NF;
+    if (row.getCell("Q").value) row.getCell("Q").font = { color: { argb: "FF0563C1" }, underline: true };
   }
   const akhir = ws.addRow({ barang: "JUMLAH ESTIMASI", harga: baris.length ? { formula: `SUM(G2:G${baris.length + 1})` } : 0 });
   akhir.font = { bold: true };

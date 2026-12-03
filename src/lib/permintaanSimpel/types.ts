@@ -27,6 +27,14 @@ export const STATUS_WARNA: Record<StatusSimpel, string> = {
 export type Bagian = "" | "deck" | "mesin";
 export const BAGIAN_LABEL: Record<Exclude<Bagian, "">, string> = { deck: "Deck", mesin: "Mesin" };
 
+/** foto barang di bucket Storage "foto" (bukan base64 — baris DB harus tetap kecil) */
+export interface FotoBarang {
+  url: string;
+  nama: string;
+  bita: number;
+  diunggahPada: string;
+}
+
 export interface PermintaanSimpel {
   id: string;
   /** tanggal permintaan masuk (YYYY-MM-DD) */
@@ -47,6 +55,8 @@ export interface PermintaanSimpel {
   /** diisi otomatis saat status menjadi Selesai */
   tglSelesai: string;
   pic: string;
+  /** foto barang / kondisi; baris lama belum punya kolom ini */
+  foto?: FotoBarang[];
   /** nama yang terakhir mengubah — login dipakai bersama, jadi nama ini pembedanya */
   diubahOleh: string;
   createdAt: string;
@@ -62,7 +72,7 @@ export const hariIni = () => {
 export const permintaanKosong = (): PermintaanSimpel => ({
   id: uid(), tglMasuk: hariIni(), kapal: "", bagian: "", barang: "", jumlah: "",
   estimasiHarga: null, vendor: "", tindakLanjut: "", target: "", status: "baru",
-  tglSelesai: "", pic: "", diubahOleh: "", createdAt: "", updatedAt: "",
+  tglSelesai: "", pic: "", foto: [], diubahOleh: "", createdAt: "", updatedAt: "",
 });
 
 /** baris berikutnya dari permintaan yang sama: tanggal, kapal, bagian dibawa */
