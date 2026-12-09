@@ -55,6 +55,8 @@ export interface DaftarRow {
   tanggal: string;      // "7 Juli 2026"
   vendor: string;
   jenis: string;        // Docking | Rutin | Persetujuan Lainnya
+  /** tautan Google Drive berkas Excel SPPBJ; kosong = kolomnya tidak disentuh */
+  berkasUrl: string;
 }
 
 const LABEL_JENIS: Record<JenisAnggaran, string> = {
@@ -72,5 +74,6 @@ export function buildDaftarRow(req: SppbjRequest, id: string): DaftarRow {
     tanggal: iso ? tanggalIndo(iso) : "",
     vendor: (req.vendor || "").trim(),
     jenis: LABEL_JENIS[jenisAnggaranOf(req)],
+    berkasUrl: (req.berkasExcel?.url || "").trim(),
   };
 }

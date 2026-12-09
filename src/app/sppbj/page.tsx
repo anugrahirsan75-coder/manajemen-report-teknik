@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useSppbj } from "@/lib/sppbj/store";
-import { STATUS_LABEL, STATUS_COLOR, SppbjStatus, fullNoKontrak, GrSes, grSesBaru, nilaiGrEfektif, nilaiGrOtomatis, totalSppbj, totalSpbj, adaHargaSpbj } from "@/lib/sppbj/types";
+import { STATUS_LABEL, STATUS_COLOR, SppbjStatus, fullNoKontrak, GrSes, grSesBaru, nilaiGrEfektif, nilaiGrOtomatis, totalSppbj, totalSpbj, adaHargaSpbj, BerkasExcel } from "@/lib/sppbj/types";
+import { VENDOR_DB } from "@/lib/sppbj/db";
+import { rapikanVendor } from "@/lib/sppbj/vendor";
 import { tanggalIndo, bulanTahun, rupiah } from "@/lib/format";
 import { getKatalog } from "@/lib/katalog/source";
 import { buildRekapRow, buildDaftarRow, sendToRekap, NoRekapConfigError } from "@/lib/sppbj/rekapSync";
@@ -30,6 +32,7 @@ export default function SppbjList() {
   const [query, setQuery] = useState("");
   const [preview, setPreview] = useState<any | null>(null); // baris yang sedang dilihat
   const [sapEdit, setSapEdit] = useState<any | null>(null); // baris yang sedang diisi No. PO / GR-SES
+  const [berkasEdit, setBerkasEdit] = useState<any | null>(null); // baris yang sedang diisi vendor / Excel
   const [impor, setImpor] = useState(false); // jendela "Impor dari Excel"
   const { program, pengadaan } = useAnggaran(); // utk isi popover badge jenis anggaran
 
@@ -43,7 +46,7 @@ export default function SppbjList() {
     const items: any[] = r.payload?.items || [];
     const gr: any[] = r.payload?.grSes || [];
     const hay = [
-      r.nama_pengadaan, r.payload?.noSPPBJ, r.payload?.noKontrak, r.payload?.status,
+      r.nama_pengadaan, r.payload?.noSPPBJ, r.payload?.noKontrak, r.payload?.status, r.payload?.vendor,
       r.payload?.noPRSAP, r.payload?.noPOSAP, ...gr.map((g) => g.nomor),
       ...items.map((i) => i.kapal), ...items.map((i) => i.nama), ...kapalDariItems(items),
     ].filter(Boolean).join(" ").toLowerCase();
@@ -63,6 +66,7 @@ export default function SppbjList() {
     ["nomor", "Nomor"],
     ["judul", "Judul A-Z"],
     ["kapal", "Kapal A-Z"],
+    ["vendor", "Vendor A-Z"],
   ] as const;
   type Urutan = (typeof URUTAN)[number][0];
   const [urut, setUrut] = useState<Urutan>("tgl-baru");
@@ -80,6 +84,12 @@ export default function SppbjList() {
         const ka = kapalNama(a), kb = kapalNama(b);
         if (!ka !== !kb) return ka ? -1 : 1;
         return ka.localeCompare(kb, "id") || String(a.nama_pengadaan || "").localeCompare(String(b.nama_pengadaan || ""), "id");
+      }
+      // yang belum ada vendornya di belakang, seperti urutan kapal
+      case "vendor": {
+        const va = String(a.payload?.vendor || "").trim(), vb = String(b.payload?.vendor || "").trim();
+        if (!va !== !vb) return va ? -1 : 1;
+        return va.localeCompare(vb, "id") || (tgl(b) || "").localeCompare(tgl(a) || "");
       }
       default: return (tgl(b) || "").localeCompare(tgl(a) || "");   // terbaru dulu
     }
@@ -157,6 +167,19 @@ export default function SppbjList() {
     await patchRemote(id, patch);
     setRows((p) => p.map((r) => (r.id === id ? { ...r, payload: { ...r.payload, ...patch } } : r)));
   };
+
+  // vendor / tautan Excel dari daftar; spreadsheet REKAP SPPBJ ikut diperbarui
+  // bila Apps Script rekap aktif (galatnya tidak menggagalkan simpan)
+  const simpanBerkas = async (r: any, patch: { vendor?: string; berkasExcel?: BerkasExcel }) => {
+    if (Object.keys(patch).length) {
+      await patchRemote(r.id, patch as any);
+      setRows((p) => p.map((x) => (x.id === r.id ? { ...x, payload: { ...x.payload, ...patch } } : x)));
+    }
+    try { await sendToRekap([], [buildDaftarRow({ ...r.payload, ...patch }, r.id)]); } catch { /* rekap belum aktif */ }
+  };
+  // unggahan Excel sudah dicatat server; cukup segarkan baris lokal
+  const berkasTerunggah = (id: string, berkasExcel: BerkasExcel) =>
+    setRows((p) => p.map((x) => (x.id === id ? { ...x, payload: { ...x.payload, berkasExcel } } : x)));
 
   /**
    * Serahkan SPPBJ ke SCM.
@@ -346,12 +369,14 @@ export default function SppbjList() {
         </div>
       ) : (
         <div className="mt-3 overflow-x-auto bg-white rounded-2xl elev-md ring-line anim-in">
-          <table className="w-full text-sm min-w-[86rem]">
+          <table className="w-full text-sm min-w-[98rem]">
             <thead className="bg-slate-100 text-[11px] uppercase tracking-wide text-slate-600 font-bold">
               <tr className="border-b-2 border-slate-200">
                 <th className="px-2 py-2.5 text-center w-8">No</th>
                 <th className="px-2 py-2.5 text-left w-[17rem]">Judul SPPBJ</th>
                 <th className="px-2 py-2.5 text-left w-32">Kapal</th>
+                <th className="px-2 py-2.5 text-left w-40" title="Vendor pelaksana (rekanan). Klik untuk isi atau ubah.">Vendor</th>
+                <th className="px-2 py-2.5 text-left w-24" title="Berkas Excel SPPBJ di Google Drive. Tersimpan otomatis saat dikirim dari Excel; yang lama bisa diunggah dari sini.">Excel (GDrive)</th>
                 <th className="px-2 py-2.5 text-left w-28">Nomor</th>
                 <th className="px-2 py-2.5 text-left w-24" title="Nomor PO SAP — terbit bersama SPBJ (Fase 2)">No. PO</th>
                 <th className="px-2 py-2.5 text-left w-28" title="No. GR/SES di SAP. Pekerjaan bertermin (docking) punya 3 nomor dalam 1 SPPBJ.">GR / SES</th>
@@ -392,6 +417,30 @@ export default function SppbjList() {
                       </div>
                     </td>
                     <td className="px-2 py-2.5"><KapalCell items={r.payload?.items || []} /></td>
+                    <td className="px-2 py-2.5">
+                      {(r.payload?.vendor || "").trim() ? (
+                        <button onClick={() => setBerkasEdit(r)} title={`${r.payload.vendor} — klik untuk ubah`}
+                          className="block max-w-[10rem] text-left text-[11px] font-medium leading-[1.3] text-slate-700 line-clamp-2 hover:text-[#1ca3dd] hover:underline">
+                          {r.payload.vendor}
+                        </button>
+                      ) : (
+                        <button onClick={() => setBerkasEdit(r)} className="text-[11px] text-slate-400 hover:text-[#1ca3dd]" title="Belum ada vendor — klik untuk isi">— isi</button>
+                      )}
+                    </td>
+                    <td className="px-2 py-2.5 whitespace-nowrap">
+                      {r.payload?.berkasExcel?.url ? (
+                        <span className="inline-flex items-center gap-1">
+                          <a href={r.payload.berkasExcel.url} target="_blank" rel="noopener noreferrer"
+                            title={`${r.payload.berkasExcel.nama || "Berkas Excel"} — buka di Google Drive`}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100">
+                            📗 Buka ↗
+                          </a>
+                          <button onClick={() => setBerkasEdit(r)} className="text-[11px] text-slate-400 hover:text-[#1ca3dd] px-0.5" title="Ganti berkas / tautan">✎</button>
+                        </span>
+                      ) : (
+                        <button onClick={() => setBerkasEdit(r)} className="text-[11px] text-slate-400 hover:text-[#1ca3dd]" title="Belum ada berkas Excel di Drive — klik untuk unggah atau tempel tautan">— unggah</button>
+                      )}
+                    </td>
                     <td className="px-2 py-2.5 text-slate-600 tabular-nums break-words">{nomor}</td>
                     <td className="px-2 py-2.5 whitespace-nowrap">
                       {po ? (
@@ -464,7 +513,7 @@ export default function SppbjList() {
               <tfoot className="bg-slate-100 text-[12px] font-bold text-slate-700">
                 <tr className="border-t-2 border-slate-200">
                   <td className="px-2 py-2.5" />
-                  <td className="px-2 py-2.5" colSpan={5}>
+                  <td className="px-2 py-2.5" colSpan={7}>
                     Jumlah {filtered.length} pengadaan
                     <span className="ml-1 font-medium text-slate-500">
                       · {jumlahNilai.berSpbj} sudah ber-SPBJ, usulannya {rupiah(jumlahNilai.usulanBerSpbj)} → selisih dihitung dari itu
@@ -497,6 +546,11 @@ export default function SppbjList() {
       {preview && (
         <PreviewModal jenis="SPPBJ" payload={preview.payload} onTutup={() => setPreview(null)}
           onBuka={() => { const r = preview; setPreview(null); buka(r); }} />
+      )}
+      {berkasEdit && (
+        <BerkasModal baris={berkasEdit} onTutup={() => setBerkasEdit(null)}
+          onTerunggah={(b) => { berkasTerunggah(berkasEdit.id, b); setBerkasEdit((x: any) => (x ? { ...x, payload: { ...x.payload, berkasExcel: b } } : x)); }}
+          onSimpan={async (patch) => { await simpanBerkas(berkasEdit, patch); setBerkasEdit(null); }} />
       )}
       {sapEdit && (
         <SapModal baris={sapEdit} docking={jenisOf(sapEdit) === "docking"}
@@ -650,6 +704,120 @@ function SapModal({ baris, docking, onTutup, onBuka, onSimpan }: {
           <span className="flex-1" />
           <button onClick={onTutup} className="btn btn-ghost text-xs">Batal</button>
           <button onClick={simpan} disabled={sibuk} className="btn btn-primary text-xs px-4">{sibuk ? "Menyimpan…" : "Simpan"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Vendor pelaksana dan berkas Excel SPPBJ (Google Drive) dari daftar.
+ *
+ * Excel yang dikirim lewat tombol Excel (makro v4) atau halaman Impor sudah
+ * tersimpan di Drive otomatis. Dialog ini untuk yang belum: unggah berkasnya
+ * (langsung tersimpan ke Drive) atau tempel tautan Drive yang sudah ada.
+ */
+const TAUTAN_DRIVE = /^https:\/\/(drive|docs)\.google\.com\//i;
+
+function BerkasModal({ baris, onTutup, onTerunggah, onSimpan }: {
+  baris: any;
+  onTutup: () => void;
+  onTerunggah: (b: BerkasExcel) => void;
+  onSimpan: (patch: { vendor?: string; berkasExcel?: BerkasExcel }) => Promise<void>;
+}) {
+  const p = baris.payload || {};
+  const awalVendor = String(p.vendor || "");
+  const berkas: BerkasExcel | undefined = p.berkasExcel?.url ? p.berkasExcel : undefined;
+  const [vendor, setVendor] = useState(awalVendor);
+  const [tautan, setTautan] = useState("");
+  const [unggah, setUnggah] = useState<"" | "jalan" | "selesai">("");
+  const [info, setInfo] = useState("");
+  const [sibuk, setSibuk] = useState(false);
+  const [galat, setGalat] = useState("");
+
+  const kirimBerkas = async (f: File) => {
+    if (!/\.(xlsx|xlsm|xls)$/i.test(f.name)) { setGalat("Hanya berkas Excel (.xlsx, .xlsm, .xls)."); return; }
+    if (f.size > 3_200_000) { setGalat("Berkas lebih dari 3 MB. Taruh langsung di Google Drive lalu tempel tautannya di bawah."); return; }
+    setUnggah("jalan"); setGalat(""); setInfo("");
+    try {
+      const form = new FormData();
+      form.append("id", baris.id);
+      form.append("berkas", f);
+      const res = await fetch("/api/sppbj/berkas", { method: "POST", body: form });
+      const data = await res.json().catch(() => ({}));
+      if (data?.berkas?.url) onTerunggah(data.berkas);   // ke Drive sudah, walau pencatatannya gagal
+      if (!res.ok || !data.ok) throw new Error(data.error || `Gagal (${res.status})`);
+      setUnggah("selesai");
+      setInfo(["Tersimpan di Google Drive.", data.rekap].filter(Boolean).join(" "));
+    } catch (e: any) { setUnggah(""); setGalat(e?.message || String(e)); }
+  };
+
+  const simpan = async () => {
+    const t = tautan.trim();
+    if (t && !TAUTAN_DRIVE.test(t)) { setGalat("Tautan harus dari Google Drive (https://drive.google.com/…)."); return; }
+    const patch: { vendor?: string; berkasExcel?: BerkasExcel } = {};
+    const v = rapikanVendor(vendor);
+    if (v !== awalVendor.trim()) patch.vendor = v;
+    if (t) patch.berkasExcel = { url: t, nama: "Ditautkan manual", waktu: new Date().toISOString() };
+    if (!Object.keys(patch).length) { onTutup(); return; }
+    setSibuk(true); setGalat("");
+    try { await onSimpan(patch); } catch (e: any) { setGalat(e?.message || String(e)); setSibuk(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto" onClick={onTutup}>
+      <div className="max-w-xl mx-auto my-8 bg-white rounded-2xl elev-lg ring-line overflow-hidden" onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 py-4 border-b border-slate-200 flex items-start gap-3">
+          <span className="h-9 w-9 rounded-xl asdp-gradient text-white grid place-items-center text-sm shrink-0">📗</span>
+          <div className="flex-1 min-w-0">
+            <h3 className="font-bold text-slate-800 leading-tight">Vendor &amp; berkas Excel</h3>
+            <p className="text-xs text-slate-500 truncate" title={baris.nama_pengadaan}>{baris.nama_pengadaan || "(tanpa nama)"}</p>
+          </div>
+          <button onClick={onTutup} className="text-slate-400 hover:text-slate-700 text-lg leading-none px-1">✕</button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <label className="block">
+            <span className="text-[11px] font-semibold text-slate-500">Vendor pelaksana</span>
+            <input value={vendor} onChange={(e) => setVendor(e.target.value)} list="vendorDaftarSppbj" autoFocus
+              placeholder="Pilih atau ketik nama PT/CV"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1ca3dd] focus:ring-2 focus:ring-[#1ca3dd]/20 outline-none" />
+            <datalist id="vendorDaftarSppbj">{VENDOR_DB.map((v) => <option key={v.nama} value={v.nama} />)}</datalist>
+            <span className="mt-1 block text-[11px] text-slate-500">Nama yang cocok dengan satu rekanan di daftar otomatis memakai nama resminya.</span>
+          </label>
+
+          <div className="rounded-xl ring-1 ring-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-slate-700">Berkas Excel di Google Drive</span>
+              {berkas && (
+                <a href={berkas.url} target="_blank" rel="noopener noreferrer"
+                  className="ml-auto inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100">
+                  📗 {berkas.nama || "Buka"} ↗
+                </a>
+              )}
+            </div>
+            {!berkas && <p className="text-[11px] text-slate-500">Belum ada. Pilih berkasnya; langsung tersimpan ke Drive dan tautannya masuk kolom Excel.</p>}
+            <label className={`block rounded-lg border-2 border-dashed p-3 text-center text-xs font-semibold cursor-pointer ${
+              unggah === "jalan" ? "border-slate-300 text-slate-400 cursor-wait" : "border-sky-300 bg-white text-sky-800 hover:bg-sky-50"}`}>
+              <input type="file" accept=".xlsx,.xlsm,.xls" className="hidden" disabled={unggah === "jalan"}
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) void kirimBerkas(f); e.target.value = ""; }} />
+              {unggah === "jalan" ? "Mengunggah ke Google Drive…" : berkas ? "Ganti dengan berkas lain…" : "Pilih berkas Excel untuk diunggah…"}
+            </label>
+            {info && <p className="text-[11px] text-emerald-800 bg-emerald-50 ring-1 ring-emerald-200 rounded-lg px-3 py-2">{info}</p>}
+            <label className="block">
+              <span className="text-[11px] font-semibold text-slate-500">…atau tempel tautan Drive yang sudah ada</span>
+              <input value={tautan} onChange={(e) => setTautan(e.target.value)} placeholder="https://drive.google.com/…"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1ca3dd] focus:ring-2 focus:ring-[#1ca3dd]/20 outline-none" />
+            </label>
+          </div>
+
+          {galat && <p className="text-xs text-rose-800 bg-rose-50 ring-1 ring-rose-200 rounded-lg px-3 py-2">{galat}</p>}
+        </div>
+
+        <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center gap-2">
+          <span className="flex-1" />
+          <button onClick={onTutup} className="btn btn-ghost text-xs">{unggah === "selesai" ? "Tutup" : "Batal"}</button>
+          <button onClick={simpan} disabled={sibuk || unggah === "jalan"} className="btn btn-primary text-xs px-4">{sibuk ? "Menyimpan…" : "Simpan"}</button>
         </div>
       </div>
     </div>

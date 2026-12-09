@@ -104,6 +104,20 @@ export const grSesBaru = (termin?: number): GrSes => ({
   termin, nomor: "",
 });
 
+/**
+ * Salinan berkas Excel sebuah SPPBJ di Google Drive. Dibuat otomatis saat
+ * dikirim dari tombol Excel atau halaman Impor, atau diunggah/ditautkan
+ * belakangan dari daftar SPPBJ. Aplikasi hanya menyimpan tautannya.
+ */
+export interface BerkasExcel {
+  url: string;
+  nama?: string;
+  fileId?: string;
+  folderUrl?: string;
+  /** ISO waktu tersimpan */
+  waktu?: string;
+}
+
 export interface SppbjRequest {
   id?: string;
   status: SppbjStatus;
@@ -141,6 +155,8 @@ export interface SppbjRequest {
   noSpbjBulan?: string; // romawi bulan, mis "VI"
   tanggalBAPP?: string; // isi manual
   vendor?: string; // nama PT/CV (rekanan)
+  /** berkas Excel SPPBJ yang tersimpan di Google Drive pemilik Apps Script rekap */
+  berkasExcel?: BerkasExcel;
   jenisPengadaan?: "barang" | "jasa"; // FORMAT SAP kolom I
   matlGroup?: string; // FORMAT SAP kolom Matl Grup (kode B0xxxx dari DATABASE)
   penerima?: Record<string, string>; // BSTB: kapal -> nama/penerima

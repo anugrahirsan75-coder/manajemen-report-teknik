@@ -22,7 +22,11 @@ Private Const JUDUL As String = "Kirim ke Aplikasi"
 Private Const BARIS_MAKS As Long = 400
 Private Const KOLOM_MAKS As Long = 16
 ' Versi 3: vendor pelaksana, jenis Persetujuan Lainnya, link spreadsheet rekap.
-Private Const VERSI As Long = 3
+' Versi 4: salinan lembar yang dikirim (.xlsx) ikut terkirim dan disimpan server
+' ke Google Drive; tautannya muncul di kolom Excel daftar SPPBJ aplikasi.
+Private Const VERSI As Long = 4
+' Batas salinan lembar yang ikut dikirim; satu kiriman ke server dibatasi +-4,5 MB.
+Private Const BERKAS_MAKS As Long = 3000000
 Private Const LAJUR_BANTU As Long = 52     ' AZ sampai BB, di luar area cetak
 Private Const NAMA_INDUK As String = "_TEMPLAT"
 ' Baris khusus di jawaban server; dibuang dari teks yang ditampilkan.
@@ -68,7 +72,7 @@ End Sub
 
 Private Sub KirimLembar(ByVal ws As Worksheet)
     Dim isi As String, jawab As String, kode As String, jenis As String
-    Dim vendor As String, pesan As String, url As String
+    Dim vendor As String, pesan As String, url As String, berkas As String
 
     On Error GoTo Galat
     Application.StatusBar = "Membaca lembar..."
@@ -89,8 +93,10 @@ Private Sub KirimLembar(ByVal ws As Worksheet)
     If Len(jenis) = 0 Then GoTo Selesai
     SaveSetting BAG, "Vendor", KunciLembar(ws), vendor
 
-    Application.StatusBar = "Mengirim..."
-    If Not Minta("kirim", isi, jawab, jenis, vendor) Then GoTo Selesai
+    Application.StatusBar = "Menyiapkan salinan Excel..."
+    berkas = BerkasLembarJson(ws)
+    Application.StatusBar = IIf(Len(berkas) > 0, "Mengirim dan menyimpan Excel ke Google Drive...", "Mengirim...")
+    If Not Minta("kirim", isi, jawab, jenis, vendor, berkas) Then GoTo Selesai
     pesan = PesanJawab(jawab)
     If KodeJawab(jawab) = "TERKIRIM" Then
         SaveSetting BAG, "Terkirim", KunciLembar(ws), Tanda(isi)
@@ -190,12 +196,13 @@ Private Function NamaEkspor() As String
 End Function
 
 ' Tanpa kotak dialog, dipakai tombol dan skrip uji. Mengembalikan "" bila berhasil.
-Public Function EksporKe(ByVal tujuan As String) As String
+' hanya: nama satu sheet yang diekspor; kosong = semua sheet yang terlihat.
+Public Function EksporKe(ByVal tujuan As String, Optional ByVal hanya As String = "") As String
     Dim nama() As Variant, n As Long, ws As Worksheet, wb As Workbook, i As Long
     Dim tautan As Variant, peringatan As Boolean, layar As Boolean, acara As Boolean
 
     For Each ws In ThisWorkbook.Worksheets
-        If ws.Visible = xlSheetVisible Then
+        If ws.Visible = xlSheetVisible And (Len(hanya) = 0 Or ws.Name = hanya) Then
             n = n + 1
             ReDim Preserve nama(1 To n)
             nama(n) = ws.Name
@@ -614,6 +621,54 @@ Private Function Tanda(ByVal s As String) As String
     Tanda = Len(s) & "-" & Format$(h, "0")
 End Function
 
+' ---- salinan Excel untuk Google Drive -----------------------------------------
+
+' Salinan lembar ini saja sebagai .xlsx (tanpa tombol makro), dalam bentuk JSON
+' {"nama":..,"data":base64} untuk kiriman "kirim". Mengembalikan "" bila salinan
+' gagal dibuat atau terlalu besar: SPPBJ tetap terkirim, hanya Excel-nya tidak
+' ikut ke Drive dan bisa diunggah belakangan dari daftar SPPBJ di aplikasi.
+Private Function BerkasLembarJson(ByVal ws As Worksheet) As String
+    Dim jalur As String, masalah As String, data As String, dasar As String
+
+    On Error GoTo Galat
+    jalur = Environ$("TEMP") & "\sppbj-kirim-" & Format$(Now, "yyyymmdd-hhnnss") & ".xlsx"
+    masalah = EksporKe(jalur, ws.Name)
+    If Len(masalah) > 0 Then GoTo Selesai
+    If FileLen(jalur) > BERKAS_MAKS Then GoTo Selesai
+    data = Base64Berkas(jalur)
+    If Len(data) = 0 Then GoTo Selesai
+    dasar = ThisWorkbook.Name
+    If InStrRev(dasar, ".") > 0 Then dasar = Left$(dasar, InStrRev(dasar, ".") - 1)
+    BerkasLembarJson = "{""nama"":" & KutipJson(dasar & " - " & ws.Name & ".xlsx") & ",""data"":""" & data & """}"
+Selesai:
+    On Error Resume Next
+    If Len(jalur) > 0 Then If Len(Dir$(jalur)) > 0 Then Kill jalur
+    Exit Function
+Galat:
+    BerkasLembarJson = ""
+    Resume Selesai
+End Function
+
+Private Function Base64Berkas(ByVal jalur As String) As String
+    Dim st As Object, dok As Object, el As Object
+    Set st = CreateObject("ADODB.Stream")
+    st.Type = 1                    ' biner
+    st.Open
+    st.LoadFromFile jalur
+    Set dok = CreateObject("MSXML2.DOMDocument.6.0")
+    Set el = dok.createElement("b")
+    el.DataType = "bin.base64"
+    el.nodeTypedValue = st.Read
+    st.Close
+    ' MSXML memecah base64 per 72 huruf; JSON butuh satu baris
+    Base64Berkas = Replace(Replace(el.Text, vbLf, ""), vbCr, "")
+End Function
+
+' Dipakai skrip uji: JSON salinan lembar, tanpa mengirim apa pun.
+Public Function UjiBerkasLembar(ByVal namaLembar As String) As String
+    UjiBerkasLembar = BerkasLembarJson(ThisWorkbook.Worksheets(namaLembar))
+End Function
+
 ' ---- hubungan ke aplikasi -----------------------------------------------------
 
 Private Function Alamat() As String
@@ -639,7 +694,8 @@ End Sub
 
 ' Kirim satu permintaan. Mengembalikan False bila sudah dijelaskan ke pemakai.
 Private Function Minta(ByVal aksi As String, ByVal isi As String, ByRef jawab As String, _
-                       Optional ByVal jenis As String = "", Optional ByVal vendor As String = "") As Boolean
+                       Optional ByVal jenis As String = "", Optional ByVal vendor As String = "", _
+                       Optional ByVal berkas As String = "") As Boolean
     Dim h As Object, coba As Long, status As Long, token As String
 
     For coba = 1 To 3
@@ -656,7 +712,8 @@ Private Function Minta(ByVal aksi As String, ByVal isi As String, ByRef jawab As
         h.SetRequestHeader "X-Klien", "excel"
         h.SetRequestHeader "Cookie", "mrt_session=" & token
         h.Send "{""aksi"":""" & aksi & """,""versi"":" & VERSI & ",""jenis"":""" & jenis & _
-               """,""vendor"":" & KutipJson(vendor) & ",""lembar"":" & isi & "}"
+               """,""vendor"":" & KutipJson(vendor) & ",""lembar"":" & isi & _
+               IIf(Len(berkas) > 0, ",""berkas"":" & berkas, "") & "}"
         status = h.Status
         On Error GoTo 0
 

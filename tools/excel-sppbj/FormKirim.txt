@@ -10,6 +10,8 @@ Private Sub UserForm_Initialize()
     txtRingkas.Font.Size = 9
     lblJenis.Font.Bold = True
     lblVendor.Font.Bold = True
+    ' teks label diatur di sini supaya berkas lama yang dirakit ulang ikut berubah
+    lblVendor.Caption = "Vendor pelaksana (pilih dari daftar atau ketik nama PT/CV):"
     btnRutin.Font.Bold = True
     btnDocking.Font.Bold = True
     btnLainnya.Font.Bold = True
@@ -29,6 +31,14 @@ Public Sub IsiVendor(ByVal daftar As String, ByVal awal As String)
 End Sub
 
 Private Sub Pilih(ByVal jenis As String)
+    If Len(Trim$(cmbVendor.Text)) = 0 Then
+        If MsgBox("Vendor pelaksana belum diisi." & vbLf & vbLf & _
+                  "Kirim tanpa vendor? Vendor bisa diisi nanti di kolom Vendor daftar SPPBJ aplikasi.", _
+                  vbYesNo + vbQuestion + vbDefaultButton2, "Kirim ke Aplikasi") <> vbYes Then
+            cmbVendor.SetFocus
+            Exit Sub
+        End If
+    End If
     Pilihan = jenis
     Vendor = Trim$(cmbVendor.Text)
     Me.Hide

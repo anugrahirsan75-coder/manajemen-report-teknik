@@ -14,6 +14,11 @@
  * menulis. Pemakai melihat ringkasannya dulu, karena satu klik di sini menulis
  * ke data yang dipakai dashboard anggaran dan rekap.
  *
+ * Saat "kirim", berkas Excel-nya ikut disimpan ke Google Drive (lewat Apps
+ * Script rekap) dan tautannya dicatat di SPPBJ (payload.berkasExcel) serta di
+ * kolom FILE EXCEL spreadsheet REKAP SPPBJ. Gagal ke Drive tidak menggagalkan
+ * kiriman: SPPBJ tetap masuk, pesannya menyebut Excel belum tersimpan.
+ *
  * Route ini hanya MENAMBAH catatan baru. Yang sudah masuk aplikasi tidak pernah
  * diubah, diganti, atau dihapus dari sini: mengganti isinya berarti membuang
  * item lama, dan keputusan itu hanya boleh diambil pemiliknya di aplikasi.
@@ -24,6 +29,7 @@ import { bacaLembar, HasilLembar, JenisKirim, LembarExcel } from "@/lib/sppbj/da
 import { bacaBerkasExcel } from "@/lib/sppbj/bacaBerkasExcel";
 import { buildRekapRow, buildDaftarRow } from "@/lib/sppbj/rekapBaris";
 import { rapikanVendor, daftarVendor } from "@/lib/sppbj/vendor";
+import { simpanExcelKeDrive, ekstensiExcel, HasilDrive, MAKS_BYTE_EXCEL } from "@/lib/sppbj/berkasDrive";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -154,6 +160,11 @@ interface OpsiOlah {
   vendor?: string;
   /** versi makro; versi 3 ke atas menerima daftar vendor untuk pilihan */
   versi?: number;
+  /**
+   * Simpan berkas Excel ke Drive. Dipanggil sekali saja walau beberapa lembar
+   * dari satu berkas dikirim bersamaan, jadi dibungkus sebagai janji bersama.
+   */
+  keDrive?: (tanggal: string, nama: string) => Promise<HasilDrive>;
 }
 
 async function olah(lembar: LembarExcel, o: OpsiOlah): Promise<Jawab> {
@@ -191,7 +202,13 @@ async function olah(lembar: LembarExcel, o: OpsiOlah): Promise<Jawab> {
   }
 
   const vendor = rapikanVendor(o.vendor);
-  const payload = { ...h.req, ...(vendor ? { vendor } : {}), kind: "sppbj", sumberInput: "excel" };
+  // Drive dulu, supaya tautannya ikut tersimpan dalam satu kali tulis
+  const drive = o.keDrive ? await o.keDrive(h.req.tanggal || "", h.req.namaPengadaan || "") : null;
+  const berkasExcel = drive?.ok ? drive.berkas : undefined;
+  const payload = {
+    ...h.req, ...(vendor ? { vendor } : {}), ...(berkasExcel ? { berkasExcel } : {}),
+    kind: "sppbj", sumberInput: "excel",
+  };
   const { data, error } = await c.from("projects")
     .insert({ nama_kapal: h.req.namaPengadaan, tahun: parseInt((h.req.tanggal || "").slice(0, 4), 10) || null, payload })
     .select("id").single();
@@ -204,7 +221,8 @@ async function olah(lembar: LembarExcel, o: OpsiOlah): Promise<Jawab> {
     ...dasar, kode: "TERKIRIM", id: data?.id,
     pesan: [`Masuk ke aplikasi: ${h.req.namaPengadaan}`,
       `${jenis}, ${h.ringkas.item} item, ${rupiah(h.ringkas.jumlah)}.`,
-      vendor ? `Vendor: ${vendor}` : "",
+      vendor ? `Vendor: ${vendor}` : "Vendor: belum diisi (bisa diisi di kolom Vendor daftar SPPBJ).",
+      drive ? (drive.ok ? "Excel tersimpan di Google Drive; tautannya di kolom Excel daftar SPPBJ." : `Excel belum tersimpan ke Drive: ${drive.error}`) : "",
       h.req.jenisAnggaran === "Lainnya" ? "Tautkan surat persetujuannya di aplikasi supaya masuk pagu surat itu." : "",
       ...rekap.pesan,
       // baris terakhir dibaca makro versi 3 untuk tombol buka spreadsheet
@@ -230,12 +248,24 @@ export async function POST(req: NextRequest) {
       if (!/\.xls[xm]$/i.test(berkas.name)) return gagal("Hanya berkas .xlsx atau .xlsm.", 400);
       const pilih: string[] | null = JSON.parse(String(form.get("pilih") || "null"));
       const jenis: Record<string, unknown> = JSON.parse(String(form.get("jenis") || "{}"));
+      const vendor: Record<string, unknown> = JSON.parse(String(form.get("vendor") || "{}"));
       const aksi = String(form.get("aksi") || "cek");
-      const lembar = await bacaBerkasExcel(await berkas.arrayBuffer(), berkas.name);
+      const isiBerkas = await berkas.arrayBuffer();
+      const lembar = await bacaBerkasExcel(isiBerkas, berkas.name);
       if (!lembar.length) return gagal("Tidak ada lembar SPPB/J di berkas ini.", 400);
+      // satu berkas = satu salinan di Drive, dipakai semua lembar yang dikirim dari berkas itu
+      let janji: Promise<HasilDrive> | null = null;
+      const keDrive = aksi === "kirim"
+        ? (tanggal: string) => (janji ??= simpanExcelKeDrive({ nama: berkas.name, data: isiBerkas, tanggal }))
+        : undefined;
       const hasil: Jawab[] = [];
       for (const l of lembar) {
-        if (!pilih || pilih.includes(l.nama)) hasil.push(await olah(l, { aksi, jenis: bacaJenis(jenis[l.nama]), bisaPilih: true }));
+        if (!pilih || pilih.includes(l.nama)) {
+          hasil.push(await olah(l, {
+            aksi, jenis: bacaJenis(jenis[l.nama]), bisaPilih: true, keDrive,
+            vendor: typeof vendor[l.nama] === "string" ? String(vendor[l.nama]) : undefined,
+          }));
+        }
       }
       return NextResponse.json({ ok: true, hasil });
     }
@@ -243,10 +273,22 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const lembar: LembarExcel | undefined = body?.lembar;
     if (!lembar || !Array.isArray(lembar.baris)) return gagal("Isi lembar tidak terbaca.", 400);
+    // makro versi 4: salinan lembar yang dikirim, sebagai .xlsx base64
+    const bx = body?.berkas;
+    const adaBerkas = bx && typeof bx.data === "string" && bx.data.length > 0 && ekstensiExcel(String(bx.nama || ""));
     const hasil = await olah(lembar, {
       aksi: String(body.aksi || "cek"), jenis: bacaJenis(body.jenis), bisaPilih: Number(body.versi) >= 2,
       vendor: typeof body.vendor === "string" ? body.vendor : undefined,
       versi: Number(body.versi) || 0,
+      keDrive: adaBerkas
+        ? (tanggal: string, nama: string) => (bx.data.length * 0.75 > MAKS_BYTE_EXCEL
+          ? Promise.resolve({ ok: false as const, error: "berkas lebih dari 3 MB" })
+          : simpanExcelKeDrive({
+            // nama pengadaan lebih mudah dicari di Drive daripada "Templet SPPBJ v7"
+            nama: `${(tanggal || "").slice(0, 10)} ${nama || String(bx.nama)}.${ekstensiExcel(String(bx.nama))}`.trim(),
+            data: bx.data, tanggal,
+          }))
+        : undefined,
     });
     return dariExcel ? teksExcel(hasil.kode, hasil.pesan) : NextResponse.json({ ok: true, hasil: [hasil] });
   } catch (e: any) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { VENDOR_DB } from "@/lib/sppbj/db";
 
 /**
  * Unggah berkas SPPB/J dari laptop mana pun.
@@ -8,8 +9,11 @@ import { useState } from "react";
  * Pasangan tombol di dalam Excel: tidak butuh makro, tidak butuh pasang apa pun,
  * dan tetap jalan di laptop yang makronya diblokir atau bukan Excel Windows.
  * Berkasnya dibaca di server dengan aturan yang sama (lib/sppbj/dariExcel.ts).
+ * Saat dikirim, berkasnya juga disimpan ke Google Drive dan tautannya masuk
+ * kolom Excel di daftar SPPBJ.
  */
-type Jenis = "rutin" | "docking";
+type Jenis = "rutin" | "docking" | "lainnya";
+const LABEL_JENIS: Record<Jenis, string> = { rutin: "Rutin", docking: "Docking", lainnya: "Persetujuan Lainnya" };
 
 interface Hasil {
   lembar: string;
@@ -36,6 +40,7 @@ export default function ImporExcelSppbj({ tutup, selesai }: { tutup: () => void;
   const [hasil, setHasil] = useState<Hasil[]>([]);
   const [pilih, setPilih] = useState<string[]>([]);
   const [jenis, setJenis] = useState<Record<string, Jenis>>({});
+  const [vendor, setVendor] = useState<Record<string, string>>({});
   const [sibuk, setSibuk] = useState(false);
   const [galat, setGalat] = useState("");
 
@@ -45,6 +50,7 @@ export default function ImporExcelSppbj({ tutup, selesai }: { tutup: () => void;
     form.append("aksi", aksi);
     if (daftar) form.append("pilih", JSON.stringify(daftar));
     form.append("jenis", JSON.stringify(jenis));
+    form.append("vendor", JSON.stringify(vendor));
     const res = await fetch("/api/sppbj/dari-excel", { method: "POST", body: form });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) throw new Error(data.error || `Gagal (${res.status})`);
@@ -52,7 +58,7 @@ export default function ImporExcelSppbj({ tutup, selesai }: { tutup: () => void;
   };
 
   const baca = async (f: File) => {
-    setBerkas(f); setHasil([]); setPilih([]); setJenis({}); setGalat(""); setSibuk(true);
+    setBerkas(f); setHasil([]); setPilih([]); setJenis({}); setVendor({}); setGalat(""); setSibuk(true);
     try {
       setHasil(await kirim(f, "cek", null));
     } catch (e: any) { setGalat(e?.message || String(e)); }
@@ -131,12 +137,20 @@ export default function ImporExcelSppbj({ tutup, selesai }: { tutup: () => void;
                         </ul>
                       )}
                       {bisa && (
-                        <div className="mt-2 flex items-center gap-2">
+                        <label className="mt-2 flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-semibold text-slate-600">Vendor pelaksana:</span>
+                          <input value={vendor[h.lembar] || ""} list="vendorImporSppbj" placeholder="pilih atau ketik; boleh kosong bila belum ada"
+                            onChange={(e) => setVendor((m) => ({ ...m, [h.lembar]: e.target.value }))}
+                            className="min-w-[16rem] flex-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs focus:border-sky-600 outline-none" />
+                        </label>
+                      )}
+                      {bisa && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
                           <span className="text-[11px] font-semibold text-slate-600">Kirim sebagai:</span>
-                          {(["rutin", "docking"] as Jenis[]).map((j) => (
+                          {(["rutin", "docking", "lainnya"] as Jenis[]).map((j) => (
                             <button key={j} type="button" onClick={() => pilihJenis(h.lembar, j)} aria-pressed={jenis[h.lembar] === j}
                               className={`text-xs font-semibold px-3 py-1 rounded-lg border ${jenis[h.lembar] === j ? "bg-sky-700 border-sky-700 text-white" : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"}`}>
-                              {j === "rutin" ? "Rutin" : "Docking"}
+                              {LABEL_JENIS[j]}
                             </button>
                           ))}
                         </div>
@@ -149,11 +163,15 @@ export default function ImporExcelSppbj({ tutup, selesai }: { tutup: () => void;
           </div>
         )}
 
+        <datalist id="vendorImporSppbj">{VENDOR_DB.map((v) => <option key={v.nama} value={v.nama} />)}</datalist>
+        {hasil.some((h) => h.kode === "SIAP") && (
+          <p className="mt-3 text-[11px] text-slate-500">📗 Saat dikirim, berkas ini juga disimpan ke Google Drive; tautannya muncul di kolom Excel daftar SPPBJ.</p>
+        )}
         <div className="flex justify-end gap-2 mt-4">
           <button onClick={tutup} className="btn btn-ghost text-sm">Tutup</button>
           {hasil.some((h) => h.kode === "SIAP") && (
             <button onClick={simpan} disabled={sibuk || !lengkap} className="btn btn-primary text-sm disabled:opacity-50">
-              Kirim {pilih.length} lembar
+              {sibuk && pilih.length ? "Mengirim & menyimpan ke Drive…" : `Kirim ${pilih.length} lembar`}
             </button>
           )}
         </div>

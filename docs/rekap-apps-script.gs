@@ -24,6 +24,14 @@
  * Dibuat otomatis pada kiriman pertama di Drive pemilik script; id-nya disimpan di
  * Script Properties "DAFTAR_ID". Mau pakai spreadsheet lain: isi DAFTAR_ID dengan
  * id spreadsheet itu (Project Settings -> Script Properties).
+ *
+ * EXCEL SPPBJ KE DRIVE (sejak 9 Des 2026): {aksi:"berkasSppbj"} menyimpan berkas
+ * Excel SPPBJ yang dikirim dari aplikasi ke folder Drive "SPPBJ EXCEL - ASDP
+ * CABANG TERNATE" (dibuat otomatis di Drive pemilik script), subfolder tahun lalu
+ * bulan dari tanggal SPPBJ. Mau folder lain: isi Script Properties
+ * "SPPBJ_FOLDER_ID" dengan id folder itu. REKAP SPPBJ mendapat kolom H
+ * "FILE EXCEL" berisi tautan berkasnya. Perlu izin Google Drive (sudah diminta
+ * sejak versi lampiran permohonan).
  */
 
 var SECRET = "GANTI_SECRET_INI_SAMA_DENGAN_ENV"; // harus sama dgn REKAP_GAS_SECRET di app
@@ -37,7 +45,7 @@ var TEMPLATE_NAME = ""; // opsional: nama tab yg dijadikan cetakan tab bulan bar
 // adalah kunci baris dan disembunyikan; jangan dihapus atau diubah.
 var DAFTAR_NAMA = "REKAP SPPBJ - ASDP CABANG TERNATE";
 var DAFTAR_TAB = "REKAP SPPBJ";
-var DAFTAR_KOLOM = ["NO", "NAMA PENGADAAN", "NOMOR PR", "TANGGAL", "VENDOR PELAKSANA", "JENIS", "ID APLIKASI"];
+var DAFTAR_KOLOM = ["NO", "NAMA PENGADAAN", "NOMOR PR", "TANGGAL", "VENDOR PELAKSANA", "JENIS", "ID APLIKASI", "FILE EXCEL"];
 var DAFTAR_JENIS = ["Docking", "Rutin", "Persetujuan Lainnya"];
 
 // KONTROL PERMOHONAN CABANG (sejak 19 Nov 2026): spreadsheet "Kontrol Permohonan Ternate 2026".
@@ -56,7 +64,14 @@ var PERMOHONAN_FOLDER_ID_BAWAAN = "";
 var P_SINGGAH = "_potongan sementara";   // tempat singgah potongan berkas besar
 var P_BATAS_MB = 35;
 var P_JENIS = "lampiranPermohonan";       // penanda jawaban versi ini
-var D = { no: 1, nama: 2, pr: 3, tgl: 4, vendor: 5, jenis: 6, id: 7 };
+var D = { no: 1, nama: 2, pr: 3, tgl: 4, vendor: 5, jenis: 6, id: 7, file: 8 };
+
+// EXCEL SPPBJ KE DRIVE (sejak 9 Des 2026)
+var SPPBJ_FOLDER_NAMA = "SPPBJ EXCEL - ASDP CABANG TERNATE";
+var SPPBJ_BATAS_MB = 10;
+var SPPBJ_JENIS = "berkasSppbj";            // penanda jawaban versi ini
+var BULAN_PANJANG = ["", "JANUARI", "FEBRUARI", "MARET", "APRIL", "MEI", "JUNI", "JULI",
+  "AGUSTUS", "SEPTEMBER", "OKTOBER", "NOVEMBER", "DESEMBER"];
 
 function doGet() {
   return json({ ok: true, msg: "REKAP webhook aktif" });
@@ -71,6 +86,12 @@ function doPost(e) {
       var lockL = LockService.getScriptLock();
       lockL.waitLock(30000);   // nomor folder berikutnya tidak boleh dipakai dua kiriman sekaligus
       try { return json(lampiranPermohonan(body)); } finally { lockL.releaseLock(); }
+    }
+    // Excel SPPBJ ke Drive: dijawab sendiri, tidak menyentuh rekap
+    if (body.aksi === "berkasSppbj" || body.aksi === "aturFolderSppbj") {
+      var lockS = LockService.getScriptLock();
+      lockS.waitLock(30000);   // folder bulan & nama berkas tidak boleh dibuat dobel oleh dua kiriman
+      try { return json(berkasSppbj(body)); } finally { lockS.releaseLock(); }
     }
     var rows = body.rows || [];
     var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -122,6 +143,7 @@ function daftarSheet() {
     sh = pertama.getLastRow() === 0 ? pertama.setName(DAFTAR_TAB) : ss.insertSheet(DAFTAR_TAB, 0);
   }
   if (String(sh.getRange(1, 1).getValue()) !== "NO") siapkanDaftar(sh);
+  else if (String(sh.getRange(1, D.file).getValue()) !== "FILE EXCEL") siapkanKolomFile(sh);
   return { ss: ss, sh: sh };
 }
 
@@ -139,6 +161,17 @@ function siapkanDaftar(sh) {
   var aturan = SpreadsheetApp.newDataValidation().requireValueInList(DAFTAR_JENIS, true).setAllowInvalid(true).build();
   sh.getRange(2, D.jenis, sh.getMaxRows() - 1, 1).setDataValidation(aturan);
   sh.hideColumns(D.id);
+  siapkanKolomFile(sh);
+}
+
+// Kolom H "FILE EXCEL" untuk spreadsheet REKAP SPPBJ yang dibuat sebelum 9 Des 2026
+function siapkanKolomFile(sh) {
+  if (sh.getMaxColumns() < D.file) sh.insertColumnsAfter(sh.getMaxColumns(), D.file - sh.getMaxColumns());
+  sh.getRange(1, D.file).setValue("FILE EXCEL")
+    .setFontWeight("bold").setFontColor("#ffffff").setBackground("#0e2a5c")
+    .setHorizontalAlignment("center").setVerticalAlignment("middle");
+  sh.setColumnWidth(D.file, 130);
+  sh.getRange(2, D.file, Math.max(sh.getMaxRows() - 1, 1), 1).setHorizontalAlignment("center");
 }
 
 // Upsert berdasarkan ID APLIKASI (kolom G).
@@ -166,6 +199,11 @@ function writeDaftar(sh, d) {
   sh.getRange(target, D.tgl).setValue(d.tanggal || "");
   if (d.vendor) sh.getRange(target, D.vendor).setValue(d.vendor);   // vendor yang diisi manual tidak dihapus
   if (d.jenis) sh.getRange(target, D.jenis).setValue(d.jenis);
+  // tautan berkas Excel di Drive; kosong = kolomnya tidak disentuh
+  if (d.berkasUrl && /^https:\/\//.test(String(d.berkasUrl))) {
+    sh.getRange(target, D.file).setRichTextValue(SpreadsheetApp.newRichTextValue()
+      .setText("Buka Excel").setLinkUrl(String(d.berkasUrl)).build());
+  }
   return { id: d.id, row: target, action: action };
 }
 
@@ -540,6 +578,72 @@ function pSapu(tmp) {
     var f = it.next();
     if (f.getDateCreated().getTime() < batas) f.setTrashed(true);
   }
+}
+
+// ---- EXCEL SPPBJ KE DRIVE -------------------------------------------------------
+
+function berkasSppbj(body) {
+  var props = PropertiesService.getScriptProperties();
+  if (body.aksi === "aturFolderSppbj") {
+    var idA = pIdFolder(body.url);
+    if (!idA) return { ok: false, jenis: SPPBJ_JENIS, error: "Tautan itu bukan tautan folder Google Drive." };
+    var fA;
+    try { fA = DriveApp.getFolderById(idA); fA.getName(); }
+    catch (e) { return { ok: false, jenis: SPPBJ_JENIS, error: "Folder itu tidak bisa dibuka oleh akun pemilik skrip." }; }
+    props.setProperty("SPPBJ_FOLDER_ID", idA);
+    return { ok: true, jenis: SPPBJ_JENIS, folderNama: fA.getName(), folderUrl: fA.getUrl() };
+  }
+
+  var data = String(body.data || "");
+  if (!data) return { ok: false, jenis: SPPBJ_JENIS, error: "berkas kosong" };
+  if (data.length * 0.75 > SPPBJ_BATAS_MB * 1024 * 1024) {
+    return { ok: false, jenis: SPPBJ_JENIS, error: "berkas lebih dari " + SPPBJ_BATAS_MB + " MB" };
+  }
+  var nama = pBersih(body.namaBerkas) || "SPPBJ.xlsx";
+  if (!/\.(xlsx|xlsm|xls)$/i.test(nama)) nama += ".xlsx";
+
+  var induk = sppbjFolderInduk(props);
+  var folder = sppbjFolderBulan(induk, String(body.tanggal || ""));
+  nama = sppbjNamaBebas(folder, nama);
+  var blob = Utilities.newBlob(Utilities.base64Decode(data),
+    String(body.mime || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), nama);
+  var file = folder.createFile(blob);
+  return {
+    ok: true, jenis: SPPBJ_JENIS, fileId: file.getId(), url: file.getUrl(), nama: file.getName(),
+    ukuran: file.getSize(), folderUrl: folder.getUrl(), folderNama: folder.getName()
+  };
+}
+
+function sppbjFolderInduk(props) {
+  var id = props.getProperty("SPPBJ_FOLDER_ID");
+  if (id) {
+    try { var f = DriveApp.getFolderById(id); f.getName(); return f; } catch (e) {}
+  }
+  var it = DriveApp.getRootFolder().getFoldersByName(SPPBJ_FOLDER_NAMA);
+  var induk = it.hasNext() ? it.next() : DriveApp.getRootFolder().createFolder(SPPBJ_FOLDER_NAMA);
+  props.setProperty("SPPBJ_FOLDER_ID", induk.getId());
+  return induk;
+}
+
+// "2026-12-08" -> <induk>/2026/12. DESEMBER ; tanggal kosong -> <induk>/TANPA TANGGAL
+function sppbjFolderBulan(induk, tanggal) {
+  var m = /^(\d{4})-(\d{2})/.exec(tanggal);
+  if (!m) return pSub(induk, "TANPA TANGGAL");
+  var bln = Number(m[2]);
+  if (!(bln >= 1 && bln <= 12)) return pSub(induk, m[1]);
+  return pSub(pSub(induk, m[1]), m[2] + ". " + BULAN_PANJANG[bln]);
+}
+
+// nama yang sudah dipakai di folder itu diberi akhiran " (2)", " (3)", ...
+function sppbjNamaBebas(folder, nama) {
+  if (!folder.getFilesByName(nama).hasNext()) return nama;
+  var titik = nama.lastIndexOf(".");
+  var dasar = titik > 0 ? nama.slice(0, titik) : nama, ext = titik > 0 ? nama.slice(titik) : "";
+  for (var i = 2; i < 100; i++) {
+    var calon = dasar + " (" + i + ")" + ext;
+    if (!folder.getFilesByName(calon).hasNext()) return calon;
+  }
+  return dasar + " (" + Date.now() + ")" + ext;
 }
 
 function json(obj) {
