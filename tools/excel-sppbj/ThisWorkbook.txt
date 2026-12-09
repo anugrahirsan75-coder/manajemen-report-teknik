@@ -16,3 +16,9 @@ End Sub
 Private Sub Workbook_BeforeClose(Cancel As Boolean)
     KirimSppbj.IngatkanSebelumTutup
 End Sub
+
+' Save As dari menu: lihat KirimSppbj.SimpanSebagai. Simpan biasa (Ctrl+S) tidak
+' disentuh.
+Private Sub Workbook_BeforeSave(ByVal SaveAsUI As Boolean, Cancel As Boolean)
+    If SaveAsUI Then Cancel = KirimSppbj.SimpanSebagai()
+End Sub

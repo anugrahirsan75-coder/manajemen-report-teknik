@@ -246,6 +246,77 @@ Galat:
     Resume Selesai
 End Function
 
+' ---- Save As dari menu Excel ----------------------------------------------------
+
+' Disimpan sebagai .xlsx lewat dialog bawaan Excel, kode makro terbuang tetapi
+' tombolnya ikut tersimpan; di laptop lain tombol itu memunculkan "Cannot run the
+' macro 'KirimKeAplikasi'". Excel tidak memicu AfterSave untuk format tanpa makro
+' dan OnTime yang dijadwalkan sebelum Save As terikat ke nama berkas lama, jadi
+' tombol tak bisa dibuang sesudah simpan. Maka Save As ditangani di sini: .xlsm
+' disimpan biasa, .xlsx dibuat lewat EksporKe (salinan tanpa tombol makro, tautan
+' unggah web tetap) dan pemakai tetap bekerja di berkas .xlsm ini.
+' Mengembalikan True supaya dialog bawaan Excel tidak muncul lagi.
+Public Function SimpanSebagai() As Boolean
+    Dim tujuan As Variant, ext As String, masalah As String
+    Dim acara As Boolean, peringatan As Boolean
+
+    SimpanSebagai = True
+    tujuan = Application.GetSaveAsFilename(InitialFileName:=NamaAwal(), _
+        FileFilter:="Excel dengan tombol (*.xlsm),*.xlsm,Excel tanpa makro (*.xlsx),*.xlsx", _
+        FilterIndex:=1, Title:="Simpan sebagai")
+    If VarType(tujuan) = vbBoolean Then Exit Function
+    tujuan = CStr(tujuan)
+    ext = LCase$(Mid$(tujuan, InStrRev(tujuan, ".") + 1))
+    If ext <> "xlsx" And ext <> "xlsm" Then tujuan = tujuan & ".xlsm": ext = "xlsm"
+    If LCase$(tujuan) = LCase$(ThisWorkbook.FullName) Then
+        acara = Application.EnableEvents
+        Application.EnableEvents = False
+        ThisWorkbook.Save
+        Application.EnableEvents = acara
+        Exit Function
+    End If
+    If Len(Dir$(tujuan)) > 0 Then
+        If MsgBox("Berkas ini sudah ada dan akan ditimpa:" & vbLf & tujuan, vbOKCancel + vbExclamation, "Simpan sebagai") <> vbOK Then Exit Function
+    End If
+
+    If ext = "xlsx" Then
+        masalah = EksporKe(CStr(tujuan))
+        If Len(masalah) > 0 Then
+            MsgBox masalah, vbExclamation, "Simpan sebagai"
+        Else
+            MsgBox "Tersimpan sebagai Excel tanpa makro (.xlsx):" & vbLf & tujuan & vbLf & vbLf & _
+                   "Tombol makro tidak ikut karena tidak bisa jalan di berkas .xlsx. Anda tetap " & _
+                   "bekerja di berkas .xlsm ini, yang tombolnya berfungsi." & vbLf & vbLf & _
+                   "Berkas .xlsx itu bisa dikirim ke aplikasi dengan mengunggahnya di:" & vbLf & _
+                   Alamat() & JALUR_IMPOR, vbInformation, "Simpan sebagai"
+        End If
+        Exit Function
+    End If
+
+    acara = Application.EnableEvents
+    peringatan = Application.DisplayAlerts
+    On Error GoTo Galat
+    Application.EnableEvents = False
+    Application.DisplayAlerts = False
+    ThisWorkbook.SaveAs Filename:=tujuan, FileFormat:=52      ' xlOpenXMLWorkbookMacroEnabled
+Selesai:
+    Application.EnableEvents = acara
+    Application.DisplayAlerts = peringatan
+    Exit Function
+Galat:
+    MsgBox "Gagal menyimpan: " & Err.Description, vbExclamation, "Simpan sebagai"
+    Resume Selesai
+End Function
+
+Private Function NamaAwal() As String
+    Dim dasar As String, folder As String
+    dasar = ThisWorkbook.Name
+    If InStrRev(dasar, ".") > 0 Then dasar = Left$(dasar, InStrRev(dasar, ".") - 1)
+    folder = ThisWorkbook.Path
+    If Len(folder) = 0 Or LCase$(Left$(folder, 4)) = "http" Then folder = Environ$("USERPROFILE") & "\Documents"
+    NamaAwal = folder & "\" & dasar
+End Function
+
 ' Tombol yang menjalankan makro. Tautan "unggah di web" bukan makro, jadi tetap.
 Private Function BentukMakro(ByVal s As Shape) As Boolean
     Dim aksi As String
