@@ -23,7 +23,7 @@ const gagal = (error: string, status: number, extra: Record<string, unknown> = {
 
 export async function POST(req: NextRequest) {
   if (!dbSiap()) return gagal("Sumber data belum siap.", 503);
-  if (!process.env.REKAP_GAS_URL) return gagal("REKAP_GAS_URL belum diset (deploy Apps Script rekap dulu).", 501);
+  if (!process.env.LAPOR_GAS_URL && !process.env.REKAP_GAS_URL) return gagal("Penyimpanan Drive belum aktif (LAPOR_GAS_URL / REKAP_GAS_URL kosong).", 501);
   try {
     const form = await req.formData();
     const id = String(form.get("id") || "").trim();
