@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { ambilTitipanSppbj } from "@/lib/lapor/bacaPermintaan";
 import { useSppbj } from "@/lib/sppbj/store";
-import { MATA_ANGGARAN, STAF_TEKNIK, KAPAL_LIST, DEPT_HEAD, VENDOR_DB, MATL_GROUP, KATEGORI_REKAP } from "@/lib/sppbj/db";
-import { SppbjItem, GrSes, grSesBaru, emptySppbjItem, sppbjTotal, kapalUnik, hargaSpbjOf, namaLengkap, ketLines, SppbjRequest, fullNoKontrak, totalSpbj, nilaiGrEfektif, nilaiGrOtomatis } from "@/lib/sppbj/types";
+import { MATA_ANGGARAN, STAF_TEKNIK, KAPAL_LIST, DEPT_HEAD, MATL_GROUP, KATEGORI_REKAP } from "@/lib/sppbj/db";
+import { SppbjItem, GrSes, grSesBaru, emptySppbjItem, sppbjTotal, kapalUnik, hargaSpbjOf, namaLengkap, ketLines, SppbjRequest, fullNoKontrak, totalSpbj, nilaiGrEfektif, nilaiGrOtomatis, noBappOtomatis } from "@/lib/sppbj/types";
+import { pimpinanVendor, DAFTAR_VENDOR } from "@/lib/sppbj/vendorBapp";
 import { useState, Fragment } from "react";
 import { Field, Input, Section } from "@/components/Field";
 import DrpPicker from "@/components/DrpPicker";
@@ -849,11 +850,36 @@ function SppbjIsiInner() {
             </label>
           </div>
           <Field label="Tanggal SPBJ (= Tanggal Kontrak)"><Input type="date" value={req.tanggalSPBJ || ""} onChange={(e) => update({ tanggalSPBJ: e.target.value })} /></Field>
-          <Field label="Tanggal BAPP"><Input type="date" value={req.tanggalBAPP || ""} onChange={(e) => update({ tanggalBAPP: e.target.value })} /></Field>
-          <Field label="Vendor / Rekanan (BAPP)">
-            <Input list="vendorList" value={req.vendor || ""} onChange={(e) => update({ vendor: e.target.value })} />
-            <datalist id="vendorList">{VENDOR_DB.map((v) => <option key={v.nama} value={v.nama} />)}</datalist>
+          <Field label="Tanggal BAPP (= tanggal SPM)" hint="isi sesuai tanggal SPM · dipakai di kolom Tanggal BAPP, No. BAPP & tempat-tanggal tanda tangan">
+            <Input type="date" value={req.tanggalBAPP || ""} onChange={(e) => update({ tanggalBAPP: e.target.value })} />
           </Field>
+          <Field label="Vendor / Rekanan (sesuai SPBJ)" hint="ikut ke BAPP: nama penyedia + penanda tangan vendor">
+            <Input list="vendorList" value={req.vendor || ""} onChange={(e) => update({ vendor: e.target.value })} />
+            <datalist id="vendorList">{DAFTAR_VENDOR.map((v) => <option key={v} value={v} />)}</datalist>
+          </Field>
+        </div>
+
+        {/* ===== BAPP (form C.SCM.3.3.01.00.02-HR) — kosong = otomatis dari data SPBJ di atas ===== */}
+        <div className="mt-5 rounded-xl ring-1 ring-slate-200 bg-slate-50/70 p-4">
+          <p className="text-xs font-bold text-slate-700 mb-1">BAPP — terisi otomatis dari SPBJ</p>
+          <p className="text-[11px] text-slate-500 mb-3">
+            Item, nilai (Harga SPBJ × jumlah, + PPN 11%), No. Kontrak/SPBJ, tanggal SPBJ dan vendor diambil dari isian di atas.
+            Kolom di bawah ini boleh dikosongkan.
+          </p>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Field label="No. BAPP" hint={noBappOtomatis(req) ? `kosong = ${noBappOtomatis(req)}` : "kosong = otomatis dari No. SPBJ + tanggal BAPP"}>
+              <Input value={req.noBAPP || ""} placeholder={noBappOtomatis(req) || "otomatis"} onChange={(e) => update({ noBAPP: e.target.value })} />
+            </Field>
+            <Field label="Penanda tangan vendor" hint={pimpinanVendor(req.vendor) ? `kosong = ${pimpinanVendor(req.vendor)!.pimpinan} (${pimpinanVendor(req.vendor)!.jabatan}) dari daftar vendor` : "nama tidak ditemukan di daftar vendor — ketik manual atau biarkan titik-titik"}>
+              <Input value={req.ttdVendor || ""} placeholder={pimpinanVendor(req.vendor)?.pimpinan || "…"} onChange={(e) => update({ ttdVendor: e.target.value })} />
+            </Field>
+            <Field label="Tanggal penyelesaian pekerjaan" hint="kosong = sama dengan tanggal BAPP">
+              <Input type="date" value={req.tanggalSelesaiKerja || ""} onChange={(e) => update({ tanggalSelesaiKerja: e.target.value })} />
+            </Field>
+            <Field label="Tanggal berakhir Kontrak / SPBJ" hint="kosong = dibiarkan kosong di BAPP">
+              <Input type="date" value={req.tanggalAkhirSPBJ || ""} onChange={(e) => update({ tanggalAkhirSPBJ: e.target.value })} />
+            </Field>
+          </div>
         </div>
         {/* ===== GR / SES ===== */}
         <div className="mt-5 rounded-xl ring-1 ring-slate-200 bg-slate-50/70 p-4">

@@ -158,8 +158,8 @@ export function genWorkbook(parts: { sheet: string; edits: Edit[] }[]): Buffer {
 // KAK point B "Lingkup Pelaksanaan...": template (Google) sudah berisi nomor B71-76 (1-6)
 // + teks point 2-6 statis di C72-76 (merged C:G). Point 1 (C71) = nama pengadaan otomatis.
 // Section C-H di bawahnya statis dari template — JANGAN diutak-atik.
-function kakPointEdits(namaPengadaan: string): Edit[] {
-  return [{ ref: "C71", kind: "str", value: namaPengadaan || "" }];
+function kakPointEdits(namaPengadaan: string, geser = 0): Edit[] {
+  return [{ ref: `C${71 + geser}`, kind: "str", value: namaPengadaan || "" }];
 }
 
 
@@ -185,7 +185,11 @@ export function insertRowsRaw(zip: PizZip, sheetName: string, atRow: number, cou
     (_, c1, r1, c2, r2) => `<mergeCell ref="${c1}${sh(+r1)}:${c2}${sh(+r2)}"`);
   xml = xml.replace(/<f([^>]*)>([^<]*)<\/f>/g, (_, attrs, f) => {
     const nf = f.replace(/(?<![A-Z0-9_!$])(\$?[A-Z]{1,3}\$?)(\d+)(?!\()/g, (s: string, col: string, n: string) => col + sh(+n));
-    return `<f${attrs}>${nf}</f>`;
+    // rumus "shared"/array: rentang ref="C105:C106" ikut digeser. Kalau tidak,
+    // sel induk jatuh di luar rentangnya sendiri dan Excel menolak membuka berkas.
+    const na = attrs.replace(/ ref="([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?"/, (_s: string, c1: string, r1: string, c2?: string, r2?: string) =>
+      ` ref="${c1}${sh(+r1)}${c2 ? `:${c2}${sh(+r2!)}` : ""}"`);
+    return `<f${na}>${nf}</f>`;
   });
 
   // baris baru kloning style (nilai kosong, s= dipertahankan)
@@ -263,18 +267,34 @@ export function pastikanBaris(
   return last + tambah;
 }
 
+/**
+ * Kunci tinggi baris tertentu (pt). Excel tidak menyesuaikan tinggi baris
+ * sendiri saat berkas dibuka, jadi teks panjang yang dibungkus akan terpotong
+ * kalau tingginya tidak ditulis.
+ */
+export function aturTinggi(xml: string, tinggi: Record<number, number>): string {
+  for (const [r, ht] of Object.entries(tinggi)) {
+    xml = xml.replace(new RegExp(`<row r="${r}"([^>]*?)(/?)>`), (_, attrs: string, tutup: string) =>
+      `<row r="${r}"${attrs.replace(/ (ht|customHeight)="[^"]*"/g, "")} ht="${ht}" customHeight="1"${tutup}>`);
+  }
+  return xml;
+}
+
 /** seperti genWorkbook, tapi zip boleh disiapkan dulu (mis. menyisipkan baris) */
-export function genWorkbookSiap(siap: (zip: PizZip) => { sheet: string; edits: Edit[] }[]): Buffer {
+export function genWorkbookSiap(siap: (zip: PizZip) => { sheet: string; edits: Edit[]; tinggi?: Record<number, number> }[]): Buffer {
   const zip = openTpl();
   for (const p of siap(zip)) {
     const sp = sheetXmlPath(zip, p.sheet);
-    zip.file(sp, applyEdits(zip.file(sp)!.asText(), p.edits));
+    let x = applyEdits(zip.file(sp)!.asText(), p.edits);
+    if (p.tinggi) x = aturTinggi(x, p.tinggi);
+    zip.file(sp, x);
   }
   return saveZip(zip);
 }
 
 export function buildSppbjEdits(req: SppbjRequest, akhirTabel = 35): Edit[] {
   const bt = bulanTahun(req.tanggal);
+  const geser = Math.max(0, akhirTabel - 35);
   const groups = groupByKapal(req.items);
 
   const edits: Edit[] = [
@@ -284,10 +304,11 @@ export function buildSppbjEdits(req: SppbjRequest, akhirTabel = 35): Edit[] {
     { ref: "D11", kind: "str", value: req.dasarPelimpahan },
     { ref: "D12", kind: "str", value: req.namaPengadaan },
     { ref: "D13", kind: "str", value: req.mataAnggaran.join(", ") },
-    { ref: "E45", kind: "str", value: req.stafTeknik },
-    { ref: "E52", kind: "str", value: req.deptHead },
+    // tanda tangan & KAK di bawah tabel ikut turun sebanyak baris yang disisipkan
+    { ref: `E${45 + geser}`, kind: "str", value: req.stafTeknik },
+    { ref: `E${52 + geser}`, kind: "str", value: req.deptHead },
     ...tableEdits(17, akhirTabel, groups, true),
-    ...kakPointEdits(req.namaPengadaan),
+    ...kakPointEdits(req.namaPengadaan, geser),
   ];
   return edits;
 }

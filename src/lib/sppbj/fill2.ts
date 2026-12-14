@@ -1,6 +1,8 @@
-import { SppbjRequest, SppbjItem, kapalUnik, tahunDari, hargaSpbjOf, bdLines, ketLines, fullNoKontrak, tanggalKontrak } from "./types";
+import { SppbjRequest, SppbjItem, kapalUnik, tahunDari, hargaSpbjOf, bdLines, ketLines, fullNoKontrak, tanggalKontrak, noBappOf } from "./types";
+import { STAF_TEKNIK } from "./db";
+import { pimpinanVendor } from "./vendorBapp";
 import { tanggalIndo, rupiah } from "@/lib/format";
-import { genWorkbook, genWorkbookSiap, butuhBaris, pastikanBaris, buildSppbjEdits, Edit, openTpl, sheetXmlPath, applyEdits, saveZip } from "./fill";
+import { genWorkbook, genWorkbookSiap, butuhBaris, pastikanBaris, buildSppbjEdits, Edit, openTpl, sheetXmlPath, applyEdits, aturTinggi, saveZip } from "./fill";
 import type PizZip from "pizzip";
 
 const storLoc = (kapal: string) => kapal.replace(/KMP\.?/i, "").trim().toLowerCase();
@@ -64,51 +66,94 @@ export function fillBstb(req: SppbjRequest, kapal: string): Buffer {
   });
 }
 
-// ---------- BAPP ----------
-export function buildBappEdits(req: SppbjRequest, akhirTabel = 30): Edit[] {
-  const tahun = tahunDari(req.tanggal);
+// ---------- BAPP (form C.SCM.3.3.01.00.02-HR) ----------
+// Band item templat 15..32 (kolom A No, B Uraian, E Spesifikasi, F Satuan, G Jumlah,
+// H Nilai, J Keterangan), di bawahnya 3 baris rumus Jumlah/PPN 11%/Total lalu tanda tangan.
+// Semua sel di bawah band bergeser sebanyak baris yang disisipkan.
+const BAPP_AWAL = 15, BAPP_AKHIR = 32, BAPP_GAYA = 30;
+
+/** perkiraan jumlah baris teks terbungkus dalam lebar `muat` karakter */
+function barisTeks(s: string, muat: number): number {
+  return (s || "").split("\n").reduce((n, par) => {
+    let baris = 1, isi = 0;
+    for (const kata of par.split(/\s+/).filter(Boolean)) {
+      const p = kata.length;
+      if (isi === 0) isi = p;
+      else if (isi + 1 + p <= muat) isi += 1 + p;
+      else { baris++; isi = p; }
+      while (isi > muat) { baris++; isi -= muat; }
+    }
+    return n + baris;
+  }, 0);
+}
+
+export function isiBapp(req: SppbjRequest, akhirTabel = BAPP_AKHIR): { edits: Edit[]; tinggi: Record<number, number> } {
+  const geser = akhirTabel - BAPP_AKHIR;
+  const R = (r: number) => r + geser;
+  const tglBapp = req.tanggalBAPP || "";
+  const jasa = (req.jenisPengadaan ?? (/jasa/i.test(req.namaPengadaan) ? "jasa" : "barang")) === "jasa";
+  const ttd = (req.ttdVendor || "").trim() || pimpinanVendor(req.vendor)?.pimpinan || "";
+  const pemeriksa = Array.from(new Set([req.stafTeknik, ...STAF_TEKNIK].map((n) => (n || "").trim()).filter(Boolean)))
+    .filter((n, i, a) => a.findIndex((m) => m.toLowerCase() === n.toLowerCase()) === i).slice(0, 3);
 
   const edits: Edit[] = [
-    { ref: "C6", kind: "str", value: req.vendor || "" },
-    { ref: "L6", kind: "str", value: `${nomorSPBJ(req)}/BAPPB//${tahun}` },
-    { ref: "C7", kind: "str", value: fullNoKontrak(req) || "" },
-    { ref: "C8", kind: "str", value: tanggalKontrak(req) ? tanggalIndo(tanggalKontrak(req)) : "" },
-    { ref: "L7", kind: "str", value: req.tanggalBAPP ? tanggalIndo(req.tanggalBAPP) : "" },
+    { ref: "D6", kind: "str", value: req.vendor || "" },
+    { ref: "J6", kind: "str", value: noBappOf(req) },
+    { ref: "D7", kind: "str", value: fullNoKontrak(req) || "" },
+    { ref: "J7", kind: "str", value: tglBapp ? tanggalIndo(tglBapp) : "" },
+    { ref: "D8", kind: "str", value: tanggalKontrak(req) ? tanggalIndo(tanggalKontrak(req)) : "" },
+    { ref: "J8", kind: "str", value: (req.tanggalSelesaiKerja || tglBapp) ? tanggalIndo(req.tanggalSelesaiKerja || tglBapp) : "" },
+    { ref: "D9", kind: "str", value: req.tanggalAkhirSPBJ ? tanggalIndo(req.tanggalAkhirSPBJ) : "" },
+    { ref: "A11", kind: "str", value: `Bersama ini telah dilakukan pemeriksaan ${jasa ? "jasa" : "barang"} dengan perincian sebagai berikut :` },
+    // tanda tangan
+    { ref: `I${R(37)}`, kind: "str", value: `Ternate, ${tglBapp ? tanggalIndo(tglBapp) : "............................"}` },
+    { ref: `A${R(40)}`, kind: "str", value: `Penyedia Barang dan/atau Jasa\n${req.vendor || "(PT. / CV. ….)"}` },
+    { ref: `A${R(45)}`, kind: "str", value: `( ${ttd ? ttd.toUpperCase() : "…........................"} )` },
+    { ref: `J${R(40)}`, kind: "str", value: "Dept. Head Operasional dan Teknik" },
+    { ref: `J${R(43)}`, kind: "str", value: `( ${(req.deptHead || "…........................").toUpperCase()} )` },
   ];
-  // tabel item 14-30 (grup per kapal): B kapal header, lalu item A,B,G,H,I,J,L
-  for (let r = 14; r <= akhirTabel; r++) ["A", "B", "G", "H", "I", "J", "L"].forEach((c) => edits.push({ ref: `${c}${r}`, kind: "clear" }));
-  let r = 14, no = 1;
+  [41, 43, 45].forEach((r, i) => {
+    if (pemeriksa[i]) edits.push({ ref: `E${R(r)}`, kind: "str", value: `${i + 1}.  ${pemeriksa[i]}` });
+  });
+
+  const tinggi: Record<number, number> = {};
+  const baris = (r: number, b: string, e = "", j = "") => {
+    const n = Math.max(barisTeks(b, 31), barisTeks(e, 15), barisTeks(j, 14), 1);
+    tinggi[r] = n === 1 ? 15.75 : Math.round(n * 15.6 + 2);
+  };
+  for (let r = BAPP_AWAL; r <= akhirTabel; r++) {
+    ["A", "B", "E", "F", "G", "H", "J"].forEach((c) => edits.push({ ref: `${c}${r}`, kind: "clear" }));
+    tinggi[r] = 15.75;
+  }
+  let r = BAPP_AWAL, no = 1;
+  const teks = (t: string) => { if (r > akhirTabel) return; edits.push({ ref: `B${r}`, kind: "str", value: t }); baris(r, t); r++; };
   for (const kapal of kapalUnik(req.items)) {
-    if (r > akhirTabel) break;
-    edits.push({ ref: `B${r}`, kind: "str", value: kapal });
-    r++;
+    teks(kapal);
     let prevKet = "";
     for (const it of itemsKapal(req, kapal)) {
       if (r > akhirTabel) break;
-      if ((it.keterangan || "") !== prevKet) {
-        for (const kl of ketLines(it)) { if (r > akhirTabel) break; edits.push({ ref: `B${r}`, kind: "str", value: kl }); r++; }
-        prevKet = it.keterangan || "";
-      }
+      if ((it.keterangan || "") !== prevKet) { ketLines(it).forEach(teks); prevKet = it.keterangan || ""; }
       if (r > akhirTabel) break;
       edits.push({ ref: `A${r}`, kind: "num", value: no });
       edits.push({ ref: `B${r}`, kind: "str", value: it.nama });
-      edits.push({ ref: `G${r}`, kind: "str", value: it.spesifikasi || "" });
-      edits.push({ ref: `H${r}`, kind: "str", value: it.satuan });
-      edits.push({ ref: `I${r}`, kind: "num", value: it.jumlah });
-      edits.push({ ref: `J${r}`, kind: "str", value: rupiah(hargaSpbjOf(it) * it.jumlah) });
-      edits.push({ ref: `L${r}`, kind: "str", value: "SELESAI" });
+      edits.push({ ref: `E${r}`, kind: "str", value: it.spesifikasi || "" });
+      edits.push({ ref: `F${r}`, kind: "str", value: it.satuan });
+      edits.push({ ref: `G${r}`, kind: "num", value: it.jumlah });
+      edits.push({ ref: `H${r}`, kind: "num", value: hargaSpbjOf(it) * it.jumlah });
+      edits.push({ ref: `J${r}`, kind: "str", value: "SELESAI" });
+      baris(r, it.nama, it.spesifikasi || "");
       no++; r++;
-      for (const bl of bdLines(it)) { if (r > akhirTabel) break; edits.push({ ref: `B${r}`, kind: "str", value: bl }); r++; }
+      bdLines(it).forEach(teks);
     }
   }
-  return edits;
+  return { edits, tinggi };
 }
 export function fillBapp(req: SppbjRequest): Buffer {
   return genWorkbookSiap((zip) => {
     const groups = kapalUnik(req.items).map((k) => ({ kapal: k, items: itemsKapal(req, k) }));
     const butuh = butuhBaris(groups, { headerKapal: true });
-    const akhir = pastikanBaris(zip, "BAPP", 14, 30, butuh, 27);
-    return [{ sheet: "BAPP", edits: buildBappEdits(req, akhir) }];
+    const akhir = pastikanBaris(zip, "BAPP", BAPP_AWAL, BAPP_AKHIR, butuh, BAPP_GAYA);
+    return [{ sheet: "BAPP", ...isiBapp(req, akhir) }];
   });
 }
 
@@ -217,13 +262,15 @@ export function fillLengkap(req: SppbjRequest): Buffer {
   const aSppbj = pastikanBaris(zip, "SPPBJ", 17, 35,
     butuhBaris(grupSemua, { headerKapal: true, spasiAntarKapal: true }), 30);
   const aSap = pastikanBaris(zip, "FORMAT SAP", 4, 40, req.items.length, 20);
-  const aBapp = pastikanBaris(zip, "BAPP", 14, 30, butuhBaris(grupSemua, { headerKapal: true }), 27);
+  const aBapp = pastikanBaris(zip, "BAPP", BAPP_AWAL, BAPP_AKHIR, butuhBaris(grupSemua, { headerKapal: true }), BAPP_GAYA);
   const butuhBstb = Math.max(1, ...grupSemua.map((g2) => butuhBaris([g2])));
   const aBstb = pastikanBaris(zip, "BSTB", 21, 33, butuhBstb, 30);
 
   apply("SPPBJ", buildSppbjEdits(req, aSppbj));
   apply("FORMAT SAP", buildSapEdits(req, aSap));
-  apply("BAPP", buildBappEdits(req, aBapp));
+  const bapp = isiBapp(req, aBapp);
+  apply("BAPP", bapp.edits);
+  { const p = sheetXmlPath(zip, "BAPP"); zip.file(p, aturTinggi(zip.file(p)!.asText(), bapp.tinggi)); }
   const bstbPath = sheetXmlPath(zip, "BSTB");
   const origBstb = zip.file(bstbPath)!.asText();
   // sumber rels/drawing BSTB (utk kloning)

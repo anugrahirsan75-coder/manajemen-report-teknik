@@ -153,7 +153,12 @@ export interface SppbjRequest {
   // No SPBJ/Kontrak dipecah: isi angka + romawi bulan -> otomatis jadi SPB/J.{angka}/PBJ/{romawi}/ASDP-{tahun}
   noSpbjNum?: string; // angka saja, mis "3798"
   noSpbjBulan?: string; // romawi bulan, mis "VI"
-  tanggalBAPP?: string; // isi manual
+  tanggalBAPP?: string; // isi manual = tanggal SPM
+  // --- BAPP (form C.SCM.3.3.01.00.02-HR); semua opsional, kosong = otomatis ---
+  noBAPP?: string; // kosong -> {No SPBJ}/BAPP/{romawi tgl BAPP}/{tahun}
+  tanggalSelesaiKerja?: string; // kosong -> sama dengan tanggal BAPP
+  tanggalAkhirSPBJ?: string; // Tanggal Berakhir Kontrak / SPBJ
+  ttdVendor?: string; // penanda tangan vendor; kosong -> pimpinan dari daftar vendor
   vendor?: string; // nama PT/CV (rekanan)
   /** berkas Excel SPPBJ yang tersimpan di Google Drive pemilik Apps Script rekap */
   berkasExcel?: BerkasExcel;
@@ -176,6 +181,17 @@ export const fullNoKontrak = (req: SppbjRequest): string => {
 
 // tanggalKontrak = tanggalSPBJ (sama)
 export const tanggalKontrak = (req: SppbjRequest): string => req.tanggalSPBJ || "";
+
+const ROMAWI_BLN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+/** No. BAPP otomatis: angka SPBJ + romawi & tahun tanggal BAPP, mis. 3798/BAPP/XI/2026 */
+export const noBappOtomatis = (req: SppbjRequest): string => {
+  const num = (req.noSpbjNum || "").trim();
+  if (!num) return "";
+  const t = req.tanggalBAPP || "";
+  const bln = t ? ROMAWI_BLN[Number(t.split("-")[1]) - 1] || "" : "";
+  return `${num}/BAPP/${bln}/${tahunDari(t || req.tanggal)}`;
+};
+export const noBappOf = (req: SppbjRequest): string => (req.noBAPP || "").trim() || noBappOtomatis(req);
 
 export function emptySppbjItem(kapal = ""): SppbjItem {
   return { id: globalThis.crypto?.randomUUID?.() ?? String(Math.random()), kapal, jumlah: 1, satuan: "unit", nama: "", spesifikasi: "", harga: 0 };
