@@ -6,6 +6,7 @@ import { saveAs } from "file-saver";
 import { Section } from "@/components/Field";
 import type { CekResult } from "@/lib/material/kodeCheck";
 import { beritahu } from "@/components/Konfirmasi";
+import { salinTeks } from "@/lib/salin";
 
 interface Row {
   id: string;
@@ -145,18 +146,30 @@ export default function CekKodeMaterial() {
   const salinKolom = async (kolom: string, judul: string) => {
     const isi = nilaiKolom(kolom);
     if (!isi.length) { void beritahu("Belum ada item."); return; }
-    const teks = isi.join("\n"); // 1 nilai per baris -> tempel langsung ke kolom Excel
-    try {
-      await navigator.clipboard.writeText(teks);
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = teks; ta.style.position = "fixed"; ta.style.opacity = "0";
-      document.body.appendChild(ta); ta.select();
-      try { document.execCommand("copy"); } catch {}
-      document.body.removeChild(ta);
+    if (!isi.some((v) => v.trim())) {
+      void beritahu(kolom === "kode" || kolom === "desc" || kolom === "po"
+        ? `Kolom ${judul} masih kosong. Klik "Cek Kode Material" dulu.`
+        : `Kolom ${judul} masih kosong.`);
+      return;
+    }
+    // 1 nilai per baris -> tempel langsung ke kolom Excel
+    if (!(await salinTeks(isi.join("\n")))) {
+      void beritahu("Gagal menyalin: browser menolak akses papan klip. Blok teksnya lalu tekan Ctrl+C.");
+      return;
     }
     setTersalin(judul);
     setTimeout(() => setTersalin((t) => (t === judul ? "" : t)), 1800);
+  };
+
+  /** Salin kode milik satu baris saja. */
+  const salinKode = async (id: string, kode: string) => {
+    if (!(await salinTeks(kode))) {
+      void beritahu(`Gagal menyalin. Klik kode ${kode} lalu tekan Ctrl+C.`);
+      return;
+    }
+    const tanda = `kode:${id}`;
+    setTersalin(tanda);
+    setTimeout(() => setTersalin((t) => (t === tanda ? "" : t)), 1800);
   };
 
 
@@ -373,15 +386,26 @@ export default function CekKodeMaterial() {
                       Kolom ini dua arah. Kosong → ia menampilkan kode hasil
                       pencocokan nama/part. Diisi → ia menjadi yang dicari, dan
                       nama serta part number-lah yang dicarikan.
+
+                      Kode hasil ditulis sebagai teks sungguhan, bukan
+                      placeholder: teks placeholder tidak bisa diblok maupun
+                      disalin, padahal kode inilah yang dicari orang di sini.
                     */}
                     <td className="border p-1 text-center">
+                      {showKode && (
+                        <div className="mb-1 flex items-center justify-center gap-1.5 whitespace-nowrap">
+                          <span className="cursor-text select-all font-mono text-xs font-semibold text-slate-800" title="Klik untuk memblok kodenya">{showKode}</span>
+                          <button type="button" onClick={() => void salinKode(r.id, showKode)}
+                            title={`Salin ${showKode}`} aria-label={`Salin kode ${showKode}`}
+                            className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] transition ${tersalin === `kode:${r.id}` ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 text-slate-500 hover:border-sky-400 hover:text-sky-700"}`}>
+                            {tersalin === `kode:${r.id}` ? "✓" : "⧉"}
+                          </button>
+                        </div>
+                      )}
                       <input className="w-28 px-1 text-center font-mono text-xs" value={r.kode}
-                        placeholder={showKode || "kode…"} inputMode="numeric"
+                        placeholder={showKode ? "cari kode lain…" : "kode…"} inputMode="numeric"
                         onChange={(e) => setRow(r.id, { kode: e.target.value })}
                         onPaste={(e) => handlePaste(ri, 5, e)} />
-                      {r.kode.trim() && showKode && showKode !== r.kode.trim() && (
-                        <span className="mt-0.5 block font-mono text-[10px] text-emerald-700">→ {showKode}</span>
-                      )}
                     </td>
                     <td className="border p-1 text-xs text-slate-600">
                       {cand?.length ? (
